@@ -130,3 +130,19 @@ func TestALimitBelongsToOneAccount(t *testing.T) {
 		t.Fatalf("fired = %q, %v", fired, err)
 	}
 }
+
+func TestOnlyTheNamedSpareIsDropped(t *testing.T) {
+	ctx := context.Background()
+	f := openLimits(t)
+	if _, err := f.s.SetAccountSpare(ctx, "claude", "side"); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ drop, left string }{{"work", "side"}, {"side", ""}, {"side", ""}} {
+		if err := f.s.DropAccountSpare(ctx, "claude", c.drop); err != nil {
+			t.Fatal(err)
+		}
+		if spare, err := f.s.AccountSpare(ctx, "claude"); err != nil || spare != c.left {
+			t.Errorf("after the drop of %s the spare is %q, %v, want %q", c.drop, spare, err, c.left)
+		}
+	}
+}

@@ -97,7 +97,6 @@ var (
 	CodexListWait      = &codexListWait
 	SignInWait         = &signInWait
 	SignInStopWait     = &signInStopWait
-	SignOutWait        = &signOutWait
 	MCPOtherAddrs      = mcpOtherAddrs
 	MCPAnyAnswers      = mcpAnyAnswers
 	AvailableMemory    = &availableMemory

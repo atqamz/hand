@@ -173,6 +173,11 @@ func SetSpare(ctx context.Context, getenv func(string) string, st *state.Store, 
 		return "", fmt.Errorf("%w: %q takes no spare account: only claude does", state.ErrInvalid, harnessName)
 	}
 	if account != "" {
+		release, err := harness.HoldAccounts(getenv)
+		if err != nil {
+			return "", err
+		}
+		defer release()
 		if err := listed(getenv, harnessName, account); err != nil {
 			return "", err
 		}

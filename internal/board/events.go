@@ -127,9 +127,10 @@ func (s *shared[T]) drop() {
 }
 
 func (s *shared[T]) forget() {
-	s.drop()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.ok, s.call = false, nil
+	s.gen++
 	var zero T
 	s.v = zero
 }

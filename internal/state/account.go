@@ -141,6 +141,15 @@ func leftSpare(tx shareReader, a Attempt) (why, own string, err error) {
 }
 
 func (s *Store) SetAccountSpare(ctx context.Context, harness, name string) (old string, err error) {
+	return s.changeSpare(ctx, harness, name, "")
+}
+
+func (s *Store) DropAccountSpare(ctx context.Context, harness, name string) error {
+	_, err := s.changeSpare(ctx, harness, "", name)
+	return err
+}
+
+func (s *Store) changeSpare(ctx context.Context, harness, name, only string) (old string, err error) {
 	if name != "" && name != DefaultAccount && !ValidProjectName(name) {
 		return "", fmt.Errorf("%w: account %q must be %s", ErrInvalid, name, projectName)
 	}
@@ -152,7 +161,7 @@ func (s *Store) SetAccountSpare(ctx context.Context, harness, name string) (old 
 		if name != "" && name == cmp.Or(own, DefaultAccount) {
 			return fmt.Errorf("%w: %s is the fleet's own account, so it cannot be its spare", ErrInvalid, shareLabel(harness, name))
 		}
-		if old, err = accountName(tx, `SELECT name FROM account_spare WHERE harness = ?`, harness); err != nil || old == name {
+		if old, err = accountName(tx, `SELECT name FROM account_spare WHERE harness = ?`, harness); err != nil || old == name || only != "" && old != only {
 			return err
 		}
 		query, args := `INSERT INTO account_spare(harness, name) VALUES (?, ?) ON CONFLICT(harness) DO UPDATE SET name = excluded.name`, []any{harness, name}

@@ -39,7 +39,7 @@ func (f *fixture) Logins(ctx context.Context, id string) (desktop.Logins, error)
 func loginsFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := accountsFixture(t)
-	f.features = []string{"account_logins", "accounts"}
+	f.features = []string{"account_logins", "accounts", "accounts_manage"}
 	f.li.data = madeUpLogins()
 	return f
 }
@@ -98,6 +98,8 @@ func TestTheAccountsPageListsTheSignIns(t *testing.T) {
 		}, []string{"accounts.json: made upU+0007 fault", "Not used. madeU+001B[31m upU+202E"}, []string{"made\x1b[31m up\u202e", "accounts.json: made up\x07 fault"}},
 		{"sign-ins away", func(f *fixture) { f.li.readErr = errors.New("made up: no route to the board") },
 			[]string{"The sign-ins could not be read: made up: no route to the board", studioSave}, []string{listOfLogins}},
+		{"board that cannot add or remove", func(f *fixture) { f.features = []string{"account_logins", "accounts"} },
+			[]string{listOfLogins, studioSave}, []string{"Add account", moreStudio}},
 		{"board without sign-ins", func(f *fixture) { f.features = []string{"accounts"} },
 			[]string{"The sign-ins could not be read: this board does not list the sign-ins; update hand and restart the board", studioSave}, []string{listOfLogins}},
 	} {
@@ -107,7 +109,7 @@ func TestTheAccountsPageListsTheSignIns(t *testing.T) {
 			_, tt := loginsPage(t, f)
 			mustText(t, tt, c.want...)
 			for _, gone := range c.gone {
-				if tt.HasText(gone) {
+				if _, found := tt.Find(gone); found || tt.HasText(gone) {
 					t.Errorf("shows %q", gone)
 				}
 			}

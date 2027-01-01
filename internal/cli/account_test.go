@@ -13,17 +13,25 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/fakebin"
+	"github.com/atqamz/hand/internal/flock"
+	accounts "github.com/atqamz/hand/internal/harness"
+	"github.com/atqamz/hand/internal/proc"
+	"github.com/atqamz/hand/internal/state"
 )
 
 func accountMain(args []string) int {
 	p := fakebin.Params()
 	fakebin.Append(p["log"], strings.Join(args, " "))
+	if p["pids"] != "" {
+		fakebin.Append(p["pids"], strconv.Itoa(os.Getpid()))
+	}
 	for _, name := range strings.Fields(p["keys"]) {
 		if os.Getenv(name) != "" {
 			return 0
@@ -308,27 +316,30 @@ func TestTheBoardAddsAndSignsOutAnAccount(t *testing.T) {
 	}
 }
 
-func TestTheBoardKeepsAnAccountWhoseSignOutRunsOutOfTime(t *testing.T) {
+func TestTheBoardEndsASignOutThatRunsOutOfTimeBeforeItKeepsTheAccount(t *testing.T) {
 	h := newHarness(t)
 	tools, folder := t.TempDir(), t.TempDir()
-	log, hold := filepath.Join(t.TempDir(), "calls"), filepath.Join(folder, "hold")
-	fakebin.Install(t, tools, "claude", "account", map[string]string{"log": log, "var": "CLAUDE_CONFIG_DIR"})
+	pids := filepath.Join(t.TempDir(), "pids")
+	fakebin.Install(t, tools, "claude", "account", map[string]string{"log": filepath.Join(t.TempDir(), "calls"), "pids": pids, "var": "CLAUDE_CONFIG_DIR"})
 	h.vars["PATH"], h.vars["HOME"], h.vars["USERPROFILE"] = tools, t.TempDir(), t.TempDir()
-	for _, path := range []string{hold, filepath.Join(folder, "signed")} {
-		if err := os.WriteFile(path, nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(filepath.Join(folder, "hold"), nil, 0o600); err != nil {
+		t.Fatal(err)
 	}
 	writeAccounts(t, h, map[string]map[string]string{"claude": {"work": folder}})
-	setWait(t, cli.SignOutWait, 500*time.Millisecond)
+	setWait(t, &proc.Linger, 2*time.Second)
+	setWait(t, &proc.Grace, 500*time.Millisecond)
 	base, _ := startBoard(t, h, "127.0.0.1")
 	fleetURL, token := fleetPage(t, base, h)
 	res, _, got := hostAPI(t, "POST", fleetURL, "/accounts/remove", map[string]any{"harness": "claude", "account": "work", "sign_out": true}, token, []*http.Cookie{hostCookie(fleetURL, token)})
-	if res.StatusCode != http.StatusConflict || !strings.Contains(got, "may still finish") {
+	if res.StatusCode != http.StatusConflict || !strings.Contains(got, "was stopped") {
 		t.Fatalf("remove = %d: %s", res.StatusCode, got)
 	}
-	if err := os.Remove(hold); err != nil {
+	ran, err := os.ReadFile(pids)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if pid, err := strconv.Atoi(strings.TrimSpace(string(ran))); err != nil || alive(pid) {
+		t.Fatalf("the sign-out %q still runs while its account is back, %v", ran, err)
 	}
 	has(t, "the accounts after a sign-out that ran out of time", h.ok("account"), "claude,work,")
 }
@@ -395,4 +406,51 @@ func TestAStatusCommandThatHangsIsNotStartedAgain(t *testing.T) {
 		got, err := os.ReadFile(log)
 		return err == nil && string(got) == "auth status\nauth status\n"
 	})
+}
+
+func TestAnAccountIsNotChosenWhileItIsRemoved(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.ok("init")
+	h.vars["HOME"] = t.TempDir()
+	writeAccounts(t, h, map[string]map[string]string{"claude": {"work": t.TempDir()}})
+	getenv := func(name string) string { return h.vars[name] }
+	chosen := func() string {
+		st, err := state.OpenRead(filepath.Join(h.home, "hand.db"))
+		if err != nil {
+			t.Error(err)
+			return ""
+		}
+		defer st.Close()
+		defaults, err := st.AccountDefaults(t.Context())
+		if err != nil {
+			t.Error(err)
+		}
+		return defaults.Named("", "claude")
+	}
+	removed, once := make(chan error, 1), false
+	h.onGetenv = func(name string) {
+		held, err := flock.Held(filepath.Join(h.vars["SECONDHAND_HOME"], "accounts.json.lock"))
+		if name != "HOME" || once || err != nil {
+			return
+		}
+		once = true
+		remove := func() {
+			removed <- accounts.RemoveAccount(getenv, "claude", "work", func(accounts.Account) error {
+				if chosen() == "work" {
+					return state.ErrConflict
+				}
+				return nil
+			}, func(accounts.Account) error { return nil })
+		}
+		if held {
+			go remove()
+			return
+		}
+		remove()
+	}
+	h.ok("account", "default", "claude", "work")
+	if err := <-removed; !errors.Is(err, state.ErrConflict) || chosen() != "work" {
+		t.Fatalf("removal = %v while the fleet chose %q", err, chosen())
+	}
 }
