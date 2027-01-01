@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-var apiFeatures = []string{"account_logins", "accounts", "alerts", "answer_attachments", "events", "fleets", "gc", "history", "host", "links", "mcp", "pair", "phone", "secrets", "skills", "skills_manage", "skills_sync"}
+var apiFeatures = []string{"account_logins", "account_sign_in", "accounts", "alerts", "answer_attachments", "events", "fleets", "gc", "history", "host", "links", "mcp", "pair", "phone", "secrets", "skills", "skills_manage", "skills_sync"}
 
 type APIHostEnvelope struct {
 	Version     int    `json:"version"`

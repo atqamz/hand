@@ -754,7 +754,7 @@ What the runner holds is a cache. It keeps each order's answer under the order's
   "data": {
     "version": "0.14.0",
     "host": "workstation",
-    "features": ["account_logins", "accounts", "alerts", "answer_attachments", "events", "fleets", "gc", "history", "host", "links", "mcp", "pair", "phone", "secrets", "skills", "skills_manage", "skills_sync"],
+    "features": ["account_logins", "account_sign_in", "accounts", "alerts", "answer_attachments", "events", "fleets", "gc", "history", "host", "links", "mcp", "pair", "phone", "secrets", "skills", "skills_manage", "skills_sync"],
     "android_latest": "0.1.1"
   }
 }
@@ -769,7 +769,7 @@ A caller on the Board's own address, such as Hand Desktop or a host session, rec
   "data": {
     "version": "0.14.0",
     "host": "workstation",
-    "features": ["account_logins", "accounts", "alerts", "answer_attachments", "events", "fleets", "gc", "history", "host", "links", "mcp", "pair", "phone", "secrets", "skills", "skills_manage", "skills_sync"],
+    "features": ["account_logins", "account_sign_in", "accounts", "alerts", "answer_attachments", "events", "fleets", "gc", "history", "host", "links", "mcp", "pair", "phone", "secrets", "skills", "skills_manage", "skills_sync"],
     "sidecar": {"state": "ready", "id": "9f2c…(64 hex characters)", "relay": "https://relay.example"}
   }
 }
@@ -780,6 +780,7 @@ A caller on the Board's own address, such as Hand Desktop or a host session, rec
 | Feature | Means |
 |---|---|
 | `account_logins` | `GET /api/v1/accounts/logins` and the `add`, `remove` and `default` actions of the accounts, all for the host only; see [Accounts](#accounts) |
+| `account_sign_in` | `GET` and `POST /api/v1/accounts/sign-in` and its `input` and `stop` actions, all for the host only; see [Accounts](#accounts) |
 | `accounts` | `GET /api/v1/accounts` and, for the host, its `share` and `spare` actions; see [Accounts](#accounts) |
 | `alerts` | `GET /api/v1/alerts` |
 | `answer_attachments` | `attachments` in the body of `POST /api/v1/decision/{ref}/answer` |
@@ -1012,7 +1013,7 @@ The accounts themselves have routes of their own, in `meta.features` as `account
 
 A removal takes the name out of `accounts.json`, turns this fleet's spare off when it was that account, and removes its share. The folder stays, with the sign-in in it unless `sign_out` ended it. It is refused with `409 conflict` while a worker or a supervisor of any fleet on this computer runs on the account, a fleet or a project starts new work on it, another fleet has it as its spare, a fleet cannot be read, or `CLAUDE_CONFIG_DIR` or `CODEX_HOME` of the Board names its folder, which would become the default login without the name. The Board takes the name out, asks the fleets once more, and only then signs the account out, so no new work starts on it meanwhile. When that second look finds a use, or the sign-out fails or takes longer than 30 s, it puts the name back and answers `409 conflict`. A sign-out that took too long may still finish, so read the status again. When the name cannot be put back, the message names the account and its folder. The removal goes on when the caller leaves, and a client should wait longer than 30 s for it, and for an `add` that waits behind it. `warn` names each fleet whose folder is missing or moved, because what it uses was not checked. `409 conflict` also answers a name or a folder that is listed already, a folder that `CLAUDE_CONFIG_DIR` or `CODEX_HOME` of the Board names, an `accounts.json` that is a link to a missing file, and a choice of the fleet's spare account, listed or not. `400 bad_request` answers a name that is not allowed and an `accounts.json` with a fault, which is never overwritten. `404 not_found` answers an account that the file does not list and an unknown project.
 
-The sign-in routes run the harness's own sign-in in a folder of `accounts.json` and pass its terminal through. They are for the host's session only, the read included. Hand reads no credential file: it asks the harness's status command.
+The sign-in routes, in `meta.features` as `account_sign_in`, run the harness's own sign-in in a folder of `accounts.json` and pass its terminal through. They are for the host's session only, the read included. Hand reads no credential file: it asks the harness's status command.
 
 | Route | Body |
 |---|---|
