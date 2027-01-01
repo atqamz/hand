@@ -156,7 +156,7 @@ func (s *signIns) stop(c luvus.Client, t luvus.Terminal) error {
 	}
 	var stopped error
 	if t.Root.PID != 0 {
-		stopped = stopRoot(t.Root.PID, t.Root.StartMarker)
+		stopped = stopGroup(t.Root.PID, t.Root.StartMarker)
 	}
 	return errors.Join(stopped, c.StopServer(ctx, dir, stopRoot))
 }

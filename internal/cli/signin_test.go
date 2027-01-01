@@ -35,11 +35,31 @@ func signInMain(args []string) int {
 		}
 		return 0
 	}
-	if fakebin.Params()["stubborn"] != "" {
+	if os.Getenv("ANTHROPIC_API_KEY") != "" {
+		fmt.Print("The key of another account is set.\n")
+		return 3
+	}
+	helper := len(args) > 0 && args[0] == "helper"
+	if helper || fakebin.Params()["stubborn"] != "" {
 		signal.Ignore(syscall.SIGHUP, syscall.SIGTERM)
 	}
 	fakebin.Append(fakebin.Params()["log"], strconv.Itoa(os.Getpid())+" "+strings.Join(args, " "))
-	fmt.Printf("\x1b[32mOpen\x1b[0m https://example.com/link-%s\nCode? ", fakebin.Params()["mark"])
+	if helper {
+		fmt.Println("ready")
+		time.Sleep(time.Minute)
+		return 0
+	}
+	if fakebin.Params()["helper"] != "" {
+		cmd := exec.Command(os.Args[0], "helper")
+		out, err := cmd.StdoutPipe()
+		if err != nil || cmd.Start() != nil {
+			return 4
+		}
+		if _, err := bufio.NewReader(out).ReadString('\n'); err != nil {
+			return 5
+		}
+	}
+	fmt.Printf("\x1b[31mDéjà vu\x1b[0m\n\x1b[32mOpen\x1b[0m https://example.com/link-%s\nCode? ", fakebin.Params()["mark"])
 	in := bufio.NewReader(os.Stdin)
 	line, err := in.ReadString('\n')
 	if err != nil && fakebin.Params()["stubborn"] != "" {
@@ -81,6 +101,7 @@ func newSignInRig(t *testing.T, params map[string]string) signInRig {
 	h.vars["HOME"], h.vars["LUVUS_HOME"] = t.TempDir(), t.TempDir()
 	h.vars["USERPROFILE"] = h.vars["HOME"]
 	h.vars["HAND_TEST_AS_HAND"] = "1"
+	h.vars["ANTHROPIC_API_KEY"] = "not-a-key"
 	bin, err := exec.LookPath("luvus")
 	if err != nil {
 		t.Fatal(err)
@@ -131,18 +152,26 @@ func (r signInRig) keptNothing(t *testing.T, marks ...string) {
 
 func (r signInRig) gone(t *testing.T) {
 	t.Helper()
-	pids, _ := r.calls(t)
-	for _, pid := range pids {
+	for _, left := range r.left(t) {
+		t.Error(left + " still runs")
+	}
+}
+
+func (r signInRig) left(t *testing.T) (left []string) {
+	t.Helper()
+	pids, args := r.calls(t)
+	for i, pid := range pids {
 		if _, err := luvus.ProcStartMarker(pid); err == nil {
-			t.Errorf("program %d still runs", pid)
+			left = append(left, fmt.Sprintf("program %d %q", pid, args[i]))
 		}
 	}
 	env := r.h.env(nil, nil)
 	if _, dir, err := luvus.Address(context.Background(), r.bin, fleet.Session(r.id)+"-sign-in", env.Environ()); err == nil {
 		if _, err := os.Stat(filepath.Join(dir, "server.pid")); err == nil {
-			t.Error("the Luvus server of the sign-in still runs")
+			left = append(left, "the Luvus server of the sign-in")
 		}
 	}
+	return left
 }
 
 func screenWith(t *testing.T, term cli.SignInTerminal, want string) string {
@@ -222,14 +251,13 @@ func TestLiveAStubbornSignInIsEndedByTheNextBoard(t *testing.T) {
 		t.Fatal(err)
 	}
 	screenWith(t, term, "Code?")
-	if err := cli.NewSignIns(rig.h.env(nil, nil), rig.h.home, rig.id).Close(); err != nil {
-		t.Fatal(err)
-	}
-	rig.gone(t)
+	base, _ := startBoard(t, rig.h, "127.0.0.1")
+	fleetPage(t, base, rig.h)
+	eventually(t, func() bool { return len(rig.left(t)) == 0 })
 }
 
 func TestLiveABoardSignsInAndLeavesNothingWhenItStops(t *testing.T) {
-	rig := newSignInRig(t, nil)
+	rig := newSignInRig(t, map[string]string{"helper": "1"})
 	folder := filepath.Join(rig.h.vars["HOME"], ".claude-work")
 	writeAccounts(t, rig.h, map[string]map[string]string{"claude": {"work": folder}})
 	base, stop := startBoard(t, rig.h, "127.0.0.1")
@@ -250,6 +278,7 @@ func TestLiveABoardSignsInAndLeavesNothingWhenItStops(t *testing.T) {
 	}
 	call("POST", "", map[string]any{"harness": "claude", "account": "work"})
 	until(func() bool { return strings.Contains(string(now.Screen), "link-"+rig.mark) })
+	until(func() bool { return now.Cursor != nil && *now.Cursor == board.SignInCursor{Line: 2, Column: 6} })
 	call("POST", "/input", map[string]any{"id": now.ID, "paste": "code-" + rig.mark})
 	call("POST", "/input", map[string]any{"id": now.ID, "key": "enter"})
 	until(func() bool { return now.SignedIn && now.Running })

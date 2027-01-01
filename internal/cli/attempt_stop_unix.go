@@ -5,8 +5,11 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"syscall"
+	"time"
 
+	"github.com/atqamz/hand/internal/luvus"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -27,4 +30,18 @@ func stopRoot(pid int, marker string) error {
 		}
 	}
 	return fmt.Errorf("%w: root process %d is still alive after SIGKILL", state.ErrConflict, pid)
+}
+
+func stopGroup(pid int, marker string) error {
+	if err := stopRoot(pid, marker); err != nil {
+		return err
+	}
+	if _, err := luvus.ProcStartMarker(pid); !errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	_ = syscall.Kill(-pid, syscall.SIGKILL)
+	for deadline := time.Now().Add(killGrace); syscall.Kill(-pid, 0) == nil && time.Now().Before(deadline); {
+		time.Sleep(50 * time.Millisecond)
+	}
+	return nil
 }
