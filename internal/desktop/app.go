@@ -178,6 +178,7 @@ type App struct {
 	skillsTab      int
 	acc            accountsState
 	li             loginsState
+	si             signInState
 	secretValues   map[string]*string
 	secretSeen     map[string]bool
 	secretAt       secretPlace
@@ -692,6 +693,7 @@ func (a *App) SelectFleet(id string) {
 	a.resetSecrets()
 	a.resetAccounts()
 	a.resetLogins()
+	a.resetSignIn()
 	a.resetAlerts()
 	a.resetHistory()
 	a.resetPhone()
@@ -2376,6 +2378,9 @@ func (a *App) polled(gen, load int, fleet string, screen Screen, ref, key string
 	if a.Fleet.ID == fleet && a.Screen == AccountsScreen {
 		a.pollAccounts()
 		a.pollLogins()
+	}
+	if a.Fleet.ID == fleet {
+		a.watchSignIn()
 	}
 	if a.Fleet.ID == fleet && a.Screen == HistoryScreen {
 		if p.TimelineErr != nil && a.hi.loaded && a.hi.stale == "" {

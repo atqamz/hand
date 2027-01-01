@@ -134,6 +134,7 @@ func (a *App) loginRemoval(c *ui.Context, k kit.Colors, p palette, key string, l
 			a.loginFocus(keep, key)
 			if keep.Clicked() {
 				a.li.removing, a.li.focus = "", key+":more"
+				delete(a.li.failed, key)
 			}
 			change := LoginChange{Verb: loginRemove, Harness: l.Harness, Account: l.Name}
 			if kit.Button(c, k, "login-out", out, 0, busy) {

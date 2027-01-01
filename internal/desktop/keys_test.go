@@ -188,6 +188,8 @@ func TestEveryKeyTheWindowHandlesComesFromTheTable(t *testing.T) {
 		"needs.go sendAnswer ui.KeyEnter": true, "needs.go sendAnswer ui.KeySpace": true,
 		"needs.go rowMark ui.KeyEnter": true, "needs.go rowMark ui.KeySpace": true,
 		"answerview.go pressed ui.KeyEnter": true, "answerview.go pressed ui.KeySpace": true,
+		"signinpage.go signInTyped ui.KeyA": true, "signinpage.go signInTyped ui.KeyZ": true,
+		"signinpage.go signInTyped ui.KeySpace": true,
 	}
 	gotCalls, gotRefs := map[callSite]bool{}, map[string]bool{}
 	fset := token.NewFileSet()
@@ -329,6 +331,18 @@ func TestTheSheetOpensAndClosesOnANarrowWindow(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	mustNotText(t, tt, sheetTitle)
+}
+
+func TestTheKeysOfARowStayBesideItsText(t *testing.T) {
+	app := newApp(t, goldenFixture(t))
+	app.Apple = false
+	tt := sized(t, app, windowWidth, 2000, false)
+	pressHelp(tt)
+	last, ok := tt.Find("Insert")
+	does, found := tt.Find("Paste into the screen")
+	if !ok || !found || last.X+last.W > does.X {
+		t.Fatalf("the last key %+v (%t) runs into the text %+v (%t)", last, ok, does, found)
+	}
 }
 
 func TestScenesShortcutSheet(t *testing.T) {

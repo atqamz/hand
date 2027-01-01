@@ -449,15 +449,18 @@ func TestScenesLoginChanges(t *testing.T) {
 				step(t, tt, "Add account")
 				typeIn(tt, "desk")
 			}},
+			{"247-accounts-sign-in-refused-720x700-", 720, 700, func(t *testing.T, tt *ui.Tester) { step(t, tt, "Sign in to claude (studio)") }},
 		} {
 			t.Run(s.name+theme(dark), func(t *testing.T) {
-				f := loginsFixture(t)
+				f := signInFixture(t)
 				f.li.data.Projects = []string{"garden", strings.Repeat("long-project-", 8)}
 				app := newApp(t, f)
 				tt := sized(t, app, s.width, s.height, dark)
 				app.Show(desktop.AccountsScreen)
 				tt.Frame()
-				postLater(app)
+				if f.si.err = madeUpRefusal; !strings.HasPrefix(s.name, "247") {
+					postLater(app)
+				}
 				s.open(t, tt)
 				tt.Frame()
 				shotSized(t, tt, s.name+theme(dark), s.width, s.height)

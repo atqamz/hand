@@ -35,6 +35,7 @@ const (
 	groupHelp     = "In this list"
 	groupRail     = "Pages"
 	groupTickets  = "On the waiting tickets"
+	groupSignIn   = "On a sign-in"
 )
 
 var (
@@ -86,6 +87,11 @@ var (
 	keyTicketOpen   = shortcut{Group: groupTickets, Does: "Open or close the focused ticket", Chords: []chord{{0, ui.KeyEnter}}}
 	keyTicketUnfold = shortcut{Group: groupTickets, Does: "Open the folded ticket", Chords: []chord{{0, ui.KeyEscape}}}
 
+	keySignIn      = shortcut{Group: groupSignIn, Does: "Move the focus out of the screen, and back into it", Chords: []chord{{0, ui.KeyF6}}}
+	keySignInPaste = shortcut{Group: groupSignIn, Does: "Paste into the screen",
+		Chords:    []chord{{ui.Ctrl, ui.KeyV}, {ui.Super, ui.KeyV}, {ui.Ctrl | ui.Shift, ui.KeyV}, {ui.Shift, ui.KeyInsert}},
+		OtherOnly: []chord{{ui.Ctrl | ui.Shift, ui.KeyV}, {ui.Shift, ui.KeyInsert}}}
+
 	keyHelpClose = shortcut{Group: groupHelp, Does: "Close this list", Chords: []chord{{ui.Shift, ui.KeySlash}, {0, ui.KeyF1}, {0, ui.KeyEscape}},
 		LinuxUnlisted: []chord{{ui.Shift, ui.KeySlash}}}
 )
@@ -99,6 +105,7 @@ var shortcuts = []shortcut{
 	keyTicketNext, keyTicketPrev, keyTicketPick, keyTicketRead, keyTicketOpen, keyTicketUnfold,
 	keySend,
 	keyPageBoard, keyPageTasks, keyPageSkills, keyPageAlerts, keyPageChat, keyPageCompanion,
+	keySignIn, keySignInPaste,
 	keyHelpClose,
 }
 
@@ -168,7 +175,7 @@ func (s shortcut) on(e ui.Element, fn func()) ui.Element {
 }
 
 var keyNames = map[ui.Key]string{
-	ui.KeyEscape: "Esc", ui.KeyF1: "F1", ui.KeyEnter: "Enter", ui.KeySlash: "/", ui.KeyEqual: "=", ui.KeyMinus: "-",
+	ui.KeyEscape: "Esc", ui.KeyF1: "F1", ui.KeyF6: "F6", ui.KeyInsert: "Insert", ui.KeyEnter: "Enter", ui.KeySlash: "/", ui.KeyEqual: "=", ui.KeyMinus: "-",
 	ui.Key0: "0", ui.Key1: "1", ui.Key2: "2", ui.Key3: "3", ui.Key4: "4", ui.Key5: "5", ui.Key6: "6", ui.Key7: "7", ui.Key8: "8", ui.Key9: "9", ui.KeyA: "A", ui.KeyB: "B", ui.KeyC: "C", ui.KeyF: "F", ui.KeyJ: "J", ui.KeyK: "K", ui.KeyM: "M", ui.KeyV: "V", ui.KeyLeft: "←", ui.KeyUp: "↑", ui.KeyDown: "↓", ui.KeyBack: "Back", ui.KeyBracketLeft: "[", ui.KeyBracketRight: "]",
 }
 
@@ -294,7 +301,7 @@ const keysWidth = 520
 func (a *App) shortcutRow(c *ui.Context, k kit.Colors, s shortcut) {
 	s = s.listed(a.Linux)
 	ui.Row(c).Gap(kit.Space12).AlignItems(ui.Center).Label(s.Does + ": " + kit.KeysName(s.label(a.Apple))).Children(func() {
-		ui.Row(c).Gap(kit.Space6).AlignItems(ui.Center).Width(keyColumn).Shrink(0).Children(func() {
+		ui.Row(c).Gap(kit.Space6).AlignItems(ui.Center).Width(keyColumn).Shrink(0).Wrap().Children(func() {
 			for i, caps := range s.caps(a.Apple) {
 				if i > 0 {
 					ui.Text(c, "or").FontSize(kit.Meta.Size).TextColor(k.Muted)

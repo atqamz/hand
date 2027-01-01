@@ -49,7 +49,7 @@ func (a *App) resetLogins() {
 func (a *App) openLogins() {
 	kept, loaded, manage := a.li.data, a.li.loaded, a.li.manage
 	a.resetLogins()
-	a.li.data, a.li.loaded, a.li.manage = kept, loaded, manage
+	a.li.data, a.li.loaded, a.li.manage, a.si.focus = kept, loaded, manage, a.si.now != nil
 	a.loadLogins()
 }
 
@@ -59,25 +59,32 @@ func (a *App) loadLogins() {
 	}
 	read, fleet := a.Model, a.Fleet.ID
 	a.li.gen++
-	gen := a.li.gen
+	gen, signInGen := a.li.gen, a.si.gen
 	a.li.busy = true
 	a.offThreadFor(loginsWait, func(ctx context.Context) func() {
 		features, err := loginsFeatures(ctx, read, fleet)
 		var got Logins
+		var open *SignIn
 		if err == nil {
 			got, err = read.Logins(ctx, fleet)
+		}
+		if slices.Contains(features, "account_sign_in") {
+			open, _ = read.SignIn(ctx, fleet, 0)
 		}
 		return func() {
 			if a.Fleet.ID != fleet || a.li.gen != gen {
 				return
 			}
 			a.li.busy = false
+			if features != nil {
+				a.li.manage, a.si.can = slices.Contains(features, "accounts_manage"), slices.Contains(features, "account_sign_in")
+			}
+			if open != nil && open.Running && a.si.now == nil && a.si.gen == signInGen {
+				a.showSignIn(open)
+			}
 			if err != nil {
 				a.li.err = skillsFriendly(err)
 				return
-			}
-			if features != nil {
-				a.li.manage = slices.Contains(features, "accounts_manage")
 			}
 			a.takeLogins(got)
 		}
@@ -103,6 +110,10 @@ func (a *App) takeLogins(got Logins) {
 }
 
 func (a *App) accountsScreen(c *ui.Context, k kit.Colors, p palette) {
+	if a.si.now != nil {
+		a.signInView(c, k, p)
+		return
+	}
 	page := ui.Scroll(c).Key("accounts-scroll").Grow(1).Padding(kit.Space20, a.pageMargin(c), 32).
 		TrackScroll(&a.acc.scroll).Focusable().FocusRing(false).Label("Accounts")
 	page.Children(func() {
@@ -165,10 +176,6 @@ func (a *App) loginsSection(c *ui.Context, k kit.Colors, p palette) {
 				a.loginRow(c, k, p, l)
 			}
 		})
-		if slices.ContainsFunc(d.Accounts, func(l Login) bool { return l.signedOut() }) {
-			ui.Text(c, "To sign in, run `hand account` in a terminal. It prints the command for each account that is not signed in.").
-				FontSize(kit.Meta.Size).TextColor(p.neutral)
-		}
 	})
 	a.newWork(c, k, p)
 }
@@ -248,7 +255,23 @@ func (a *App) loginRow(c *ui.Context, k kit.Colors, p palette, l Login) {
 				ui.Icon(c, kit.Sign(sign, 16)).TextColor(tone)
 				ui.Text(c, word).FontSize(kit.Meta.Size).Bold().TextColor(tone).SingleLine()
 			})
-			if l.Name == "default" || l.Unlisted || !a.li.manage {
+			if l.Name == "default" || l.Unlisted {
+				ui.Box(c).Size(kit.Control, kit.Control).Shrink(0)
+				return
+			}
+			busy := a.loginRun().key != "" || a.si.starting != ""
+			if a.si.can && (l.signedOut() || a.si.starting == key) {
+				text := "Sign in"
+				if a.si.starting == key {
+					text = "Starting…"
+				}
+				in := kit.ButtonElement(c, k, key+":sign-in", text, 0, busy).Label(text + " to " + who)
+				a.loginFocus(in, key+":sign-in")
+				if in.Clicked() {
+					a.startSignIn(l.Harness, l.Name)
+				}
+			}
+			if !a.li.manage && (!a.si.can || l.signedOut()) {
 				ui.Box(c).Size(kit.Control, kit.Control).Shrink(0)
 				return
 			}
@@ -256,8 +279,14 @@ func (a *App) loginRow(c *ui.Context, k kit.Colors, p palette, l Login) {
 				Justify(ui.Center).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label("More for " + who)
 			more.Children(func() { ui.Icon(c, kit.Icon("more")).TextColor(k.Muted) })
 			a.loginFocus(more, key+":more")
+			if !a.si.can || !l.signedOut() {
+				a.loginFocus(more, key+":sign-in")
+			}
 			more.PopoverMenuButton(func(m *ui.Menu) {
-				if m.Item("Remove…").Disabled(a.loginRun().key != "").Chosen() {
+				if a.si.can && !l.signedOut() && m.Item("Sign in again").Disabled(busy).Chosen() {
+					a.startSignIn(l.Harness, l.Name)
+				}
+				if a.li.manage && m.Item("Remove…").Disabled(busy).Chosen() {
 					delete(a.li.failed, key)
 					a.li.removing, a.li.focus = key, loginKeep
 				}
@@ -265,6 +294,8 @@ func (a *App) loginRow(c *ui.Context, k kit.Colors, p palette, l Login) {
 		})
 		if a.li.removing == key {
 			a.loginRemoval(c, k, p, key, l)
+		} else if why := a.li.failed[key]; why != "" {
+			ui.Text(c, why).FontSize(kit.Meta.Size).TextColor(p.fail)
 		}
 	})
 }
