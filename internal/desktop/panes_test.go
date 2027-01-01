@@ -306,10 +306,25 @@ func TestArmingStopKeepsItsWidthAndTheGearInside(t *testing.T) {
 			moreBefore := buttonRect(t, tt, "More")
 			click(t, tt, "Stop")
 			tt.Frame()
-			stopAfter := buttonRect(t, tt, "Press again to stop")
+			stopAfter := buttonRect(t, tt, "Confirm: press again to stop")
 			moreAfter := buttonRect(t, tt, "More")
 			if stopBefore.W != stopAfter.W {
 				t.Errorf("stop button grew from %.0f to %.0f", stopBefore.W, stopAfter.W)
+			}
+			app := newApp(t, goldenFixture(t))
+			busy := sized(t, app, width, 760, false)
+			app.BusyAction = "stop"
+			busy.Frame()
+			stopping := buttonRect(t, busy, "Stopping…")
+			if stopping != stopBefore {
+				t.Errorf("stop button moved from %v to %v while stopping", stopBefore, stopping)
+			}
+			var word float32
+			ui.NewTester(func(c *ui.Context) {
+				word, _ = c.MeasureText(1e6, ui.Span{Text: "Stopping…", Font: kit.Sans, Size: kit.Body.Size, Weight: 400})
+			}, 100, 100)
+			if need := word + 16 + kit.Space6 + 2*kit.Space10 + 2; stopping.W < need-0.5 {
+				t.Errorf("stop button is %.1f wide, Stopping… needs %.1f", stopping.W, need)
 			}
 			if moreBefore.X != moreAfter.X || moreBefore.W != moreAfter.W {
 				t.Errorf("gear moved from %v to %v", moreBefore, moreAfter)
@@ -336,7 +351,7 @@ func TestStopArmedInOneFleetIsNotArmedInTheNext(t *testing.T) {
 		t.Fatal("the next fleet opened with Stop armed")
 	}
 	click(t, tt, "golden")
-	mustNotText(t, tt, "Press again to stop")
+	mustNotText(t, tt, "Confirm: press again to stop")
 }
 
 func TestALongDraftErrorKeepsTheComposerInsideThePane(t *testing.T) {
@@ -441,13 +456,13 @@ func TestASecondStopPressDoesNotStopAReplacementSupervisor(t *testing.T) {
 	f.status[fleetID] = st
 	menu(t, tt, "Refresh now")
 	mustText(t, tt, "s2")
-	mustNotText(t, tt, "Press again to stop")
+	mustNotText(t, tt, "Confirm: press again to stop")
 	click(t, tt, "Stop")
 	if f.count("control:stop") != 0 {
 		t.Fatalf("Stop ran %d times for a supervisor the operator never confirmed", f.count("control:stop"))
 	}
-	mustText(t, tt, "Press again to stop")
-	click(t, tt, "Press again to stop")
+	mustText(t, tt, "Confirm: press again to stop")
+	click(t, tt, "Confirm: press again to stop")
 	if f.count("control:stop") != 1 {
 		t.Fatalf("Stop ran %d times after the confirmation of s2", f.count("control:stop"))
 	}

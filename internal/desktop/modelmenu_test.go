@@ -180,7 +180,7 @@ func TestScenesTheModelMenu(t *testing.T) {
 		{"stop-armed", nil, func(t *testing.T, tt *ui.Tester, f *fixture) {
 			click(t, tt, "Stop")
 			tt.Frame()
-		}, []string{"Press again to stop"}},
+		}, []string{"Confirm: press again to stop"}},
 		{"stop", nil, nil, []string{"Stop"}},
 	}
 	for _, dark := range []bool{false, true} {
@@ -956,10 +956,10 @@ func TestStopDisarmsWhenAnotherControlRuns(t *testing.T) {
 	app.Clock = clock
 	tt := newTester(app)
 	click(t, tt, "Stop")
-	mustText(t, tt, "Press again to stop")
+	mustText(t, tt, "Confirm: press again to stop")
 	click(t, tt, "Interrupt")
 	tt.Frame()
-	mustNotText(t, tt, "Press again to stop")
+	mustNotText(t, tt, "Confirm: press again to stop")
 	if app.StopArmed {
 		t.Fatal("Stop stayed armed through Interrupt")
 	}
@@ -974,7 +974,7 @@ func TestStopDisarmsWhenTheSupervisorChanges(t *testing.T) {
 	app := newApp(t, f)
 	tt := newTester(app)
 	click(t, tt, "Stop")
-	mustText(t, tt, "Press again to stop")
+	mustText(t, tt, "Confirm: press again to stop")
 	st := f.status[fleetID]
 	sup := *st.Supervisor
 	sup.Ref = "s2"
@@ -982,7 +982,7 @@ func TestStopDisarmsWhenTheSupervisorChanges(t *testing.T) {
 	f.status[fleetID] = st
 	menu(t, tt, "Refresh now")
 	tt.Frame()
-	mustNotText(t, tt, "Press again to stop")
+	mustNotText(t, tt, "Confirm: press again to stop")
 	if app.StopArmed {
 		t.Fatal("Stop stayed armed for the supervisor that left")
 	}
@@ -997,10 +997,10 @@ func TestStopStillDisarmsOnItsOwnWindow(t *testing.T) {
 	click(t, tt, "Stop")
 	clock.Advance(desktop.StopWindow - time.Millisecond)
 	tt.Frame()
-	mustText(t, tt, "Press again to stop")
+	mustText(t, tt, "Confirm: press again to stop")
 	clock.Advance(time.Millisecond)
 	tt.Frame()
-	mustNotText(t, tt, "Press again to stop")
+	mustNotText(t, tt, "Confirm: press again to stop")
 }
 
 func TestAnAcceptedRefreshKeepsTheCatalogue(t *testing.T) {
@@ -1105,10 +1105,10 @@ func TestStopDisarmsWhenAKeyIsPressed(t *testing.T) {
 	app := newApp(t, f)
 	tt := newTester(app)
 	click(t, tt, "Stop")
-	mustText(t, tt, "Press again to stop")
+	mustText(t, tt, "Confirm: press again to stop")
 	click(t, tt, "1 Yes")
 	tt.Frame()
-	mustNotText(t, tt, "Press again to stop")
+	mustNotText(t, tt, "Confirm: press again to stop")
 	if app.StopArmed {
 		t.Fatal("Stop stayed armed through a key press")
 	}

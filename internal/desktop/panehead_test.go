@@ -3,6 +3,7 @@ package desktop_test
 import (
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -122,6 +123,54 @@ func TestTheModelNameStaysInTheHeadRowWhereItFits(t *testing.T) {
 					t.Errorf("the model name sits at y %.0f against the state word at %.0f: own row %v, want %v", model, state, own, c.own)
 				}
 			})
+		}
+	}
+}
+
+func TestAStoppedSupervisorsHeadShowsTheWholeModelName(t *testing.T) {
+	states := map[string]struct {
+		resumable bool
+		drop      string
+	}{"ended": {}, "resumable": {resumable: true}, "held-switch": {resumable: true, drop: "opus high"}}
+	for state, st := range states {
+		for _, model := range []string{"sonnet · low", "claude-sonnet-5-6 · medium"} {
+			f := viewFixture(t)
+			status := f.status[fleetID]
+			sup := *status.Supervisor
+			sup.Status, sup.Live, sup.Resumable, sup.Blocked, sup.Keys = "interrupted", false, st.resumable, false, nil
+			sup.Model, sup.Effort, _ = strings.Cut(model, " · ")
+			status.Supervisor = &sup
+			f.status[fleetID] = status
+			models := f.models[fleetID]
+			models.Drop, models.DropRef = st.drop, "s1"
+			f.models[fleetID] = models
+			nameWidth := func(width int, zoom float32) float32 {
+				app := newApp(t, f)
+				tt := sized(t, app, width, 900, false)
+				app.Zoom = zoom
+				tt.Frame()
+				tt.Frame()
+				texts, _ := readBoxes(tt)
+				for _, b := range texts {
+					if b.Text == model {
+						return b.R.W
+					}
+				}
+				t.Fatalf("no model %q in %q", model, tt.Texts())
+				return 0
+			}
+			var whole float32
+			ui.NewTester(func(c *ui.Context) {
+				whole, _ = c.MeasureText(1e6, ui.Span{Text: model, Font: kit.Sans, Size: kit.Body.Size, Weight: 700})
+			}, 100, 100)
+			for _, width := range []int{860, 900, 905, 910, 920, 985, 995, 1005, 1140, 1142} {
+				if got := nameWidth(width, 1); got < whole-0.5 {
+					t.Errorf("%s %q at %d: the name is %.1f px wide, clipped from %.1f", state, model, width, got, whole)
+				}
+			}
+			if got := nameWidth(1720, 1.5); got < whole-0.5 {
+				t.Errorf("%s %q at 1720 zoom 150: the name is %.1f px wide, clipped from %.1f", state, model, got, whole)
+			}
 		}
 	}
 }

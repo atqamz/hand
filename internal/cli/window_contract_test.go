@@ -306,7 +306,7 @@ func TestTheWindowsSupervisorControlsAreAcceptedByTheCommand(t *testing.T) {
 	w.screen("idle")
 	stop := func() {
 		w.press("Stop")
-		w.sends("Press again to stop", "/supervisor/stop")
+		w.sends("Confirm: press again to stop", "/supervisor/stop")
 	}
 	stop()
 	w.sends("Resume", "/supervisor/resume")

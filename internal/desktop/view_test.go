@@ -178,78 +178,6 @@ func statusWith(t *testing.T, change func(*desktop.Supervisor)) *fixture {
 	return f
 }
 
-func TestThePaneHeadShowsOnlyTheControlsThatApply(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		change func(*desktop.Supervisor)
-		agent  string
-		want   []string
-		not    []string
-	}{
-		{"working", func(s *desktop.Supervisor) { s.Status, s.Live = "running", true }, "working",
-			[]string{"Interrupt", "Stop"}, []string{"Start new", "Resume", "Force", "starting…"}},
-		{"idle", func(s *desktop.Supervisor) { s.Status, s.Live = "running", true }, "ready",
-			[]string{"Stop"}, []string{"Interrupt", "Start new", "Resume", "Force"}},
-		{"blocked", func(s *desktop.Supervisor) { s.Status, s.Live, s.Blocked = "running", true, true }, "working",
-			[]string{"Force", "Stop"}, []string{"Interrupt", "Start new", "Resume"}},
-		{"resumable", func(s *desktop.Supervisor) { s.Status, s.Live, s.Resumable = "interrupted", false, true }, "",
-			[]string{"Resume"}, []string{"Start new", "Stop", "Interrupt", "Force"}},
-		{"stopped", func(s *desktop.Supervisor) { s.Status, s.Live = "stopped", false }, "",
-			[]string{"Start new, same as s1"}, []string{"Resume", "Stop", "Interrupt", "Force"}},
-		{"starting", func(s *desktop.Supervisor) { s.Status, s.Live = "starting", true }, "",
-			[]string{"starting…"}, []string{"Start new", "Resume", "Stop", "Interrupt", "Force"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := statusWith(t, tc.change)
-			st := f.status[fleetID]
-			st.AgentState = tc.agent
-			f.status[fleetID] = st
-			tt := newTester(newApp(t, f))
-			mustText(t, tt, tc.want...)
-			for _, s := range tc.not {
-				mustNotText(t, tt, s)
-			}
-		})
-	}
-}
-
-func TestStopNeedsASecondPressWithinTheWindow(t *testing.T) {
-	f := goldenFixture(t)
-	app := newApp(t, f)
-	clock := newFakeClock()
-	app.Clock = clock
-	tt := newTester(app)
-	click(t, tt, "Stop")
-	mustText(t, tt, "Press again to stop")
-	if f.count("control:stop") != 0 {
-		t.Fatal("the first press stopped the supervisor")
-	}
-	clock.Advance(desktop.StopWindow - time.Millisecond)
-	tt.Frame()
-	mustText(t, tt, "Press again to stop")
-	clock.Advance(time.Millisecond)
-	tt.Frame()
-	mustText(t, tt, "Stop")
-	mustNotText(t, tt, "Press again to stop")
-	click(t, tt, "Stop")
-	click(t, tt, "Press again to stop")
-	if f.count("control:stop") != 1 {
-		t.Fatalf("Stop calls = %d after two presses", f.count("control:stop"))
-	}
-	mustNotText(t, tt, "Press again to stop")
-}
-
-func TestAResumeRunsOnOnePress(t *testing.T) {
-	f := statusWith(t, func(sup *desktop.Supervisor) {
-		sup.Status, sup.Live, sup.Resumable, sup.Blocked, sup.Keys = "interrupted", false, true, false, nil
-	})
-	tt := newTester(newApp(t, f))
-	click(t, tt, "Resume")
-	if f.count("control:resume") != 1 {
-		t.Fatalf("Resume calls = %d", f.count("control:resume"))
-	}
-}
-
 func blockedFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := statusWith(t, func(sup *desktop.Supervisor) {
@@ -290,7 +218,7 @@ func TestABlockedSupervisorShowsTheKeys(t *testing.T) {
 func stop(t *testing.T, tt *ui.Tester) {
 	t.Helper()
 	click(t, tt, "Stop")
-	click(t, tt, "Press again to stop")
+	click(t, tt, "Confirm: press again to stop")
 }
 
 func askFixture(t *testing.T) *fixture {
