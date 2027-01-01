@@ -659,7 +659,17 @@ func (b *Board) apiRunnerAttached(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
-	if info, err := f.Stat(); err != nil || info.Size() != named.Size {
+	info, err := f.Stat()
+	same := err == nil && info.Size() == named.Size
+	if same && offset == 0 {
+		sum, _, err := transfer.Read(f, state.MaxReportFile, io.Discard)
+		if err != nil && !errors.Is(err, transfer.ErrRefused) {
+			b.apiFailErr(w, err)
+			return
+		}
+		same = err == nil && sum == named.SHA256
+	}
+	if !same {
 		b.apiFail(w, http.StatusGone, "gone", "it changed on the host after the start was given")
 		return
 	}

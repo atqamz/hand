@@ -154,14 +154,22 @@ func TestAnAttachedFileIsGivenOnlyToTheRunnerOfItsOpenStart(t *testing.T) {
 	get("a file outside the inbox", "2", 0, cookie, http.StatusBadRequest, "")
 	get("a file the order does not name", "3", 0, cookie, http.StatusNotFound, "")
 	get("another runner", "1", 0, other, http.StatusNotFound, "")
-	if err := os.WriteFile(filepath.Join(inbox, name), []byte(content+", changed"), 0o600); err != nil {
-		t.Fatal(err)
+	for _, changed := range []string{content + ", changed", "AN ATTACHED NOTE"} {
+		if err := os.WriteFile(filepath.Join(inbox, name), []byte(changed), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		get("a file that changed", "1", 0, cookie, http.StatusGone, "")
 	}
-	get("a file that changed", "1", 0, cookie, http.StatusGone, "")
 	if err := os.WriteFile(filepath.Join(inbox, name), []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	rs, _ := rig.st.Runners(context.Background())
+	if _, err := rig.st.EnqueueOrder(context.Background(), rs[0].ID, "attempt.send", `{"attempt":1,"files":[`+named+`]}`); err != nil {
+		t.Fatal(err)
+	}
+	if rec := rig.call("GET", "/api/v1/runner/orders/o2/files/1?offset=0", "", cookie); rec.Code != http.StatusNotFound {
+		t.Errorf("an order that is no start = %d %q, want 404", rec.Code, rec.Body)
+	}
 	o, err := rig.st.Order(context.Background(), rs[0].ID, 1)
 	if err != nil {
 		t.Fatal(err)
