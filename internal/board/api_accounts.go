@@ -56,8 +56,11 @@ type apiSpareBody struct {
 }
 
 func accountFault(err error) string {
-	msg := strings.TrimPrefix(err.Error(), state.ErrInvalid.Error()+": ")
-	return Scrub(strings.TrimPrefix(msg, state.ErrNotFound.Error()+": "))
+	msg := err.Error()
+	for _, kind := range []error{state.ErrInvalid, state.ErrNotFound, state.ErrConflict} {
+		msg = strings.TrimPrefix(msg, kind.Error()+": ")
+	}
+	return Scrub(msg)
 }
 
 func (b *Board) apiShares(ctx context.Context) (shares []APIShare, fault string, err error) {
@@ -191,11 +194,11 @@ func (b *Board) apiAccounts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (b *Board) apiAccountsHost(w http.ResponseWriter, r *http.Request) bool {
-	if !b.apiCSRF(w, r) {
-		return false
-	}
-	if s, _ := r.Context().Value(sessionKey{}).(session); s.Device != nil {
-		b.apiFail(w, http.StatusForbidden, "forbidden", "a paired Companion cannot change a share or the spare account; use the Hand window on the host")
+	return b.apiAccountsControl(w, r, "change a share or the spare account")
+}
+
+func (b *Board) apiAccountsControl(w http.ResponseWriter, r *http.Request, what string) bool {
+	if !b.apiCSRF(w, r) || !b.apiHostOnly(w, r, what) {
 		return false
 	}
 	if b.o.Control == nil || b.o.Harness.Getenv == nil {
@@ -205,7 +208,19 @@ func (b *Board) apiAccountsHost(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
+func (b *Board) apiHostOnly(w http.ResponseWriter, r *http.Request, what string) bool {
+	if s, _ := r.Context().Value(sessionKey{}).(session); s.Device != nil {
+		b.apiFail(w, http.StatusForbidden, "forbidden", "a paired Companion cannot "+what+"; use the Hand window on the host")
+		return false
+	}
+	return true
+}
+
 func (b *Board) apiAccountsChanged(w http.ResponseWriter, ctx context.Context, receipt string, err error) {
+	b.apiAccountsReply(w, ctx, apiReply{receipt: receipt}, err, func() (any, error) { return b.apiAccountsData(ctx) })
+}
+
+func (b *Board) apiAccountsReply(w http.ResponseWriter, ctx context.Context, reply apiReply, err error, data func() (any, error)) {
 	if err != nil {
 		status, _ := failure(err)
 		b.apiFail(w, status, apiCode(status), accountFault(err))
@@ -216,7 +231,7 @@ func (b *Board) apiAccountsChanged(w http.ResponseWriter, ctx context.Context, r
 		b.apiFailErr(w, err)
 		return
 	}
-	b.apiMutationOK(w, f, ctx, apiReply{receipt: receipt}, "the change was saved, but could not be read back", func() (any, error) { return b.apiAccountsData(ctx) })
+	b.apiMutationOK(w, f, ctx, reply, "the change was saved, but could not be read back", data)
 }
 
 func (b *Board) apiAccountShare(w http.ResponseWriter, r *http.Request) {

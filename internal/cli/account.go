@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/atqamz/hand/internal/board"
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/toon"
 )
@@ -142,6 +143,14 @@ func (r *runner) accountState(ctx context.Context, a harness.Account) accountSta
 	default:
 		return accountState{accountUnknown, ran + " could not be run: " + err.Error()}
 	}
+}
+
+func (r *runner) logins(ctx context.Context, accounts []harness.Account) []board.LoginState {
+	states := make([]board.LoginState, len(accounts))
+	for i, s := range r.accountStates(ctx, accounts) {
+		states[i] = board.LoginState{State: s.state, Why: s.why}
+	}
+	return states
 }
 
 var plainFolder = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)

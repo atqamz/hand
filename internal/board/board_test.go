@@ -90,6 +90,7 @@ func TestScrubKeepsOnlyTheBaseOfAPath(t *testing.T) {
 		`dial \\?\C:\secret\dir\luvus.sock: refused`:         "dial luvus.sock: refused",
 		`open C:\Program Files\x\secret.txt: denied`:         "open secret.txt: denied",
 		`rename D:\a\x D:\a\y: Access is denied.`:            "rename x y: Access is denied.",
+		"`/secret/bin/claude auth status` did not answer":    "`claude auth status` did not answer",
 	} {
 		if got := board.Scrub(in); got != want {
 			t.Fatalf("Scrub(%q) = %q, want %q", in, got, want)

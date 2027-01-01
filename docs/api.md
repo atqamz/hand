@@ -72,6 +72,7 @@ Every `200` and `304` of a fleet's endpoints carries `X-Hand-Cursor`; a client m
 | `GET /api/v1/skills[?scope=SCOPE[&project=NAME]]` | `Skills`: each scope's skills with source, ref, commit, latest commit, trust, drift state and the pending diff; see [Skills](#skills) | none yet; `hand skills list` for every scope |
 | `GET /api/v1/mcp` | `MCP`: the fleet's `default` set, the `projects` that have their own, the `sets` in `mcp/`, the `findings` in them and the shared `services` with their state; see [MCP defaults](#mcp-defaults) | none; `hand mcp default` |
 | `GET /api/v1/accounts` | `Accounts`: the Claude accounts with their share per workday, the fleet's own account and its spare; see [Accounts](#accounts) | the Desktop Accounts view |
+| `GET /api/v1/accounts/logins` | `Logins`: the Claude and Codex accounts of this computer, their sign-in status and what uses them; host session only; see [Accounts](#accounts) | none yet; `hand account` |
 | `GET /api/v1/doc/{path}[?page=N]` | `DocFolder` for a folder (entries and pager) or `DocFile` for a file (name, kind, size, time, neighbours); see [Documents](#documents) | the Desktop document viewer; the Android app |
 | `GET /api/v1/doc/{path}?raw` | not an envelope: the file's bytes (see `?raw` below) | the Desktop document viewer and Download |
 | `GET /api/v1/doc/{path}?from=N` or `?lines=M` (either, or both) | `DocWindow`: those lines of a text file and where the next ones start | the viewer's text lines |
@@ -120,6 +121,7 @@ Every `200` and `304` of a fleet's endpoints carries `X-Hand-Cursor`; a client m
 | `POST /api/v1/skills/remove` | the same `SkillsRun`, one `removed` or `refused` row | none yet; `hand skills remove` |
 | `POST /api/v1/mcp/default` | the same `MCP` the GET returns, after the change | none; `hand mcp default` |
 | `POST /api/v1/accounts/share`, `POST /api/v1/accounts/spare` | the same `Accounts` the GET returns, after the change; host session only; see [Accounts](#accounts) | the Desktop Accounts view |
+| `POST /api/v1/accounts/default` | the same `Logins` the GET returns, after the change; host session only; see [Accounts](#accounts) | none yet; `hand account default` |
 | `POST /api/v1/models/refresh` | the same `Models` the GET returns, after the refresh started | the overflow menu's Refresh models |
 | `POST /api/v1/attempt/{aN}/keys` | the same `AttemptDetail` the GET returns, after the key press | the attempt detail's key buttons |
 | `POST /api/v1/attempt/{aN}/clean` | the same `AttemptDetail` the GET returns, after the worktree was removed | the Kept ticket's clean buttons |
@@ -710,7 +712,7 @@ What the runner holds is a cache. It keeps each order's answer under the order's
   "data": {
     "version": "0.14.0",
     "host": "workstation",
-    "features": ["accounts", "alerts", "answer_attachments", "events", "fleets", "gc", "history", "host", "links", "mcp", "pair", "phone", "secrets", "skills", "skills_manage", "skills_sync"],
+    "features": ["account_logins", "accounts", "alerts", "answer_attachments", "events", "fleets", "gc", "history", "host", "links", "mcp", "pair", "phone", "secrets", "skills", "skills_manage", "skills_sync"],
     "android_latest": "0.1.1"
   }
 }
@@ -725,7 +727,7 @@ A caller on the Board's own address, such as Hand Desktop or a host session, rec
   "data": {
     "version": "0.14.0",
     "host": "workstation",
-    "features": ["accounts", "alerts", "answer_attachments", "events", "fleets", "gc", "history", "host", "links", "mcp", "pair", "phone", "secrets", "skills", "skills_manage", "skills_sync"],
+    "features": ["account_logins", "accounts", "alerts", "answer_attachments", "events", "fleets", "gc", "history", "host", "links", "mcp", "pair", "phone", "secrets", "skills", "skills_manage", "skills_sync"],
     "sidecar": {"state": "ready", "id": "9f2c…(64 hex characters)", "relay": "https://relay.example"}
   }
 }
@@ -735,6 +737,7 @@ A caller on the Board's own address, such as Hand Desktop or a host session, rec
 
 | Feature | Means |
 |---|---|
+| `account_logins` | `GET /api/v1/accounts/logins` and `POST /api/v1/accounts/default`, both for the host only; see [Accounts](#accounts) |
 | `accounts` | `GET /api/v1/accounts` and, for the host, its `share` and `spare` actions; see [Accounts](#accounts) |
 | `alerts` | `GET /api/v1/alerts` |
 | `answer_attachments` | `attachments` in the body of `POST /api/v1/decision/{ref}/answer` |
@@ -954,6 +957,16 @@ These routes set what `budget.json` and `hand account spare` hold, through the s
 | `POST /api/v1/accounts/spare` | `{"harness": "claude", "account": NAME}`; `""` turns the spare off |
 
 The share is the operator's and holds in every fleet of the host; the spare is this fleet's. A change that is refused writes nothing: `400 bad_request` for a number out of range, another harness, the fleet's own account as its spare, or a file that cannot be read, and `404 not_found` for an account that `accounts.json` does not list. A Companion, a Hand window paired to this host among them, gets `403 forbidden` for both before the body is read, and so does every caller while the board's controls are off. A mutation needs the session's cookie and `X-Hand-CSRF`.
+
+The accounts themselves have routes of their own, in `meta.features` as `account_logins`. They are for the host's session only, the read included: a Companion gets `403 forbidden` on each.
+
+`GET /api/v1/accounts/logins` answers `{accounts, projects, defaults, problem}`. `accounts` is `[{harness, name, folder, state, why, unlisted, uses}]`, for `claude` and then for `codex`: `default` first, then the names of `accounts.json` in alphabetical order. A name that a fleet still chooses but that `accounts.json` does not list has a row with `unlisted: true`: new work on it is refused. `state` is what `hand account` prints, `ok`, `not signed in`, `no folder` or `unknown`, and `why` the reason of an `unknown`. It is `not checked` for `default`, whose sign-in Hand does not check, for an unlisted name, and in the answer to a change for a name whose status is not known yet. `uses` lists where new work starts on the account, over the fleets of this computer: `{fleet, fleet_id}` for a fleet's choice, with `project` for a project's and with `spare: true` for a spare. `projects` names the projects of this fleet, and `defaults` is its choices as `[{harness, project, account}]`, without `project` for the fleet's own. `problem` is absent, or names each fleet that cannot be read and the fault of `accounts.json`, joined by `; `. A read starts the status command of the harness once per account; reads at the same time share one check, and its result counts for 15 seconds. An answer to a change starts no check and carries the last known status. A status command that does not answer in 10 seconds is `unknown` and is [left to finish](vocabulary.md#a-program-that-is-left-to-finish), because it may be renewing the login.
+
+| Route | Body |
+|---|---|
+| `POST /api/v1/accounts/default` | `{"harness": HARNESS, "account": NAME}` for this fleet, and `"project": NAME` for one project; `""` as the account clears the choice |
+
+A choice that is refused stores nothing: `404 not_found` answers an account that `accounts.json` does not list and an unknown project, and `409 conflict` the choice of the fleet's spare account.
 
 ### Secrets
 

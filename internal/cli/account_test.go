@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -216,4 +217,37 @@ func TestRunKeepsAListedFolderVariable(t *testing.T) {
 	writeAccounts(t, h, map[string]map[string]string{"claude": {"work": folder}})
 	h.vars["CLAUDE_CONFIG_DIR"] = folder
 	has(t, "run", h.ok("run", "--", self, "__run_helper__", "getenv", "CLAUDE_CONFIG_DIR"), "CLAUDE_CONFIG_DIR="+folder+"\n")
+}
+
+func TestTheBoardReadsEachSignInThroughTheHarness(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	tools, signed, empty := t.TempDir(), t.TempDir(), t.TempDir()
+	calls := filepath.Join(t.TempDir(), "calls")
+	fakebin.Install(t, tools, "claude", "account", map[string]string{"log": calls, "var": "CLAUDE_CONFIG_DIR"})
+	h.vars["PATH"], h.vars["HOME"], h.vars["USERPROFILE"] = tools, t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(signed, "signed"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeAccounts(t, h, map[string]map[string]string{"claude": {"a": signed, "b": empty, "c": filepath.Join(empty, "none")}})
+	base, _ := startBoard(t, h, "127.0.0.1")
+	fleetURL, token := fleetPage(t, base, h)
+	res, _, got := hostAPI(t, "GET", fleetURL, "/accounts/logins", nil, "", []*http.Cookie{hostCookie(fleetURL, token)})
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("logins = %d: %s", res.StatusCode, got)
+	}
+	var env struct {
+		Data struct {
+			Accounts []struct{ Name, State string }
+		}
+	}
+	if err := json.Unmarshal([]byte(got), &env); err != nil {
+		t.Fatal(err)
+	}
+	if want := "[{default not checked} {a ok} {b not signed in} {c no folder} {default not checked}]"; fmt.Sprint(env.Data.Accounts) != want {
+		t.Fatalf("accounts = %v, want %s", env.Data.Accounts, want)
+	}
+	if ran, _ := os.ReadFile(calls); string(ran) != "auth status\nauth status\n" {
+		t.Fatalf("calls = %q", ran)
+	}
 }
