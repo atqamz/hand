@@ -321,6 +321,11 @@ func (a *App) paneHead(c *ui.Context, k kit.Colors, p palette, width float32) {
 	own := sup != nil && sup.Status == "running" && a.Models.Switching == "" && width < need
 	factsBelow := sup != nil && !own && width < wide && a.hasFacts()
 	stacked := sup != nil && width > 0 && width < buttons
+	if a.known() && sup != nil && sup.Status != "running" && width > 0 {
+		row := a.stoppedHeadWidth(c, sup)
+		factsBelow = factsBelow || a.hasFacts() && row+a.headFactsWidth(c) > width
+		stacked = stacked || row > width
+	}
 	below := a.known() && sup != nil && (a.Models.Switching != "" || own || factsBelow || stacked)
 	head := ui.Column(c).FillWidth().MinHeight(0).Shrink(0).Label("Supervisor")
 	if below {
@@ -394,6 +399,36 @@ func (a *App) paneHead(c *ui.Context, k kit.Colors, p palette, width float32) {
 			})
 		}
 	})
+}
+
+func (a *App) stoppedHeadWidth(c *ui.Context, sup *Supervisor) float32 {
+	word := a.supWord()
+	w := 2*kit.Space16 + 16 + 2*kit.Space4 +
+		textWidth(c, sup.Ref, kit.Mono, kit.Meta, 700) + textWidth(c, word, kit.Sans, kit.Meta, 700) +
+		kit.Space8 + textWidth(c, modelLine(sup), kit.Sans, kit.Body, 700)
+	button := func(label string) float32 {
+		return kit.Space8 + textWidth(c, label, kit.Sans, kit.Body, 400) + 2*kit.Space10 + 2
+	}
+	if !sup.Live && a.Models.Drop != "" {
+		w += button("Drop switch")
+	}
+	switch {
+	case sup.Live:
+		w += kit.Space8 + textWidth(c, "starting…", kit.Sans, kit.Body, 400)
+	case sup.Resumable:
+		w += button("Resume") + 16 + kit.Space6
+	default:
+		w += button("Start new, same as "+sup.Ref) + 16 + kit.Space6
+	}
+	if a.viewerOpen() && !a.narrow {
+		w += kit.Space8 + kit.Control
+	}
+	return w + kit.Space8 + kit.Control
+}
+
+func textWidth(c *ui.Context, text, font string, role kit.Role, weight int) float32 {
+	w, _ := c.MeasureText(1e6, ui.Span{Text: text, Font: font, Size: role.Size, Weight: weight})
+	return w
 }
 
 func (a *App) blockedPointer(c *ui.Context, k kit.Colors) {
@@ -473,7 +508,7 @@ func (a *App) controls(c *ui.Context, k kit.Colors, sup *Supervisor) {
 		}
 		stop, label := look{edge: k.LineStrong, fg: k.Muted, bg: k.BG}, "Stop"
 		if a.StopArmed && a.stopRef == sup.Ref {
-			stop, label = look{edge: k.Fail, fg: k.Fail, bg: k.FailBG, spoken: "Press again to stop"}, "Confirm"
+			stop, label = look{edge: k.Fail, fg: k.Fail, bg: k.FailBG, spoken: "Confirm: press again to stop"}, "Confirm"
 		}
 		stop.width = stopWidth
 		if button("stop", label, "Stopping…", kit.Icon("power"), stop) {

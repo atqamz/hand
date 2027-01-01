@@ -95,7 +95,7 @@ One screenshot per scene, 1100×760, under `docs/images/desktop/`, written by th
 | `17-open-link.png` | a page opened from a `handboard://open/` link, on a decision's page |
 | `18-overflow-menu.png` | the pane head's menu: Refresh now, Refresh models and the disabled notification row of a window where the system offers none |
 | `85-notify-menu-<off, on or unavailable>-<light or dark>.png` | the same menu's notification row: unchecked, checked, and disabled with its reason |
-| `19-stop-armed.png` | Stop after its first press: "Press again to stop" |
+| `19-stop-armed.png` | Stop after its first press: "Confirm" (a screen reader hears "Confirm: press again to stop") |
 | `20-panes-<width>x<height>-<light or dark>.png` | the three columns at 1260×760 and 1440×900 in both themes |
 | `21-blocked-<width>x<height>-<light or dark>.png` | a blocked supervisor's pane head, at 860×700 and 1100×760 in both themes: the state word and the link to Needs, no ask |
 | `21-blocked-other-open-1100x760-<light or dark>.png` | a blocked supervisor while another Needs item is open: the pane head's link to the collapsed blocked item |
@@ -125,7 +125,7 @@ One screenshot per scene, 1100×760, under `docs/images/desktop/`, written by th
 | `42-menu-drop-<light or dark>.png` | no live supervisor with a pending switch: Drop switch, and their receipt |
 | `42-menu-error-<light or dark>.png` | the model list could not be read, in the menu, with Retry |
 | `42-menu-first-run-<light or dark>.png` | a fleet with no supervisor ever: the start form in the chat, the missing harness under Unavailable |
-| `42-menu-stop-armed-<light or dark>.png` | Stop after its first press in the model menu's slice: "Press again to stop" |
+| `42-menu-stop-armed-<light or dark>.png` | Stop after its first press in the model menu's slice: "Confirm" (a screen reader hears "Confirm: press again to stop") |
 | `42-menu-stop-<light or dark>.png` | the same head at rest: Stop |
 | `43-tasks-search-1100x760-<light or dark>.png` | the Tasks page: the breadcrumb, the search field with its Search button, the filters, the two day groups with their counts, and the table's 32 px rows with the state icon, ref, title, activity, delivered, decisions and finish time |
 | `79-tasks-search-subtasks-1100x760-<light or dark>.png` | the Tasks page with a parent, its children and a plain task: `under tN` and `N sub-tasks` as links, a done, an abandoned and an inbox child drawn from the task status, and the open-decisions badge |

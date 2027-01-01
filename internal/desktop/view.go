@@ -702,6 +702,34 @@ func (a *App) headFacts(c *ui.Context, p palette) {
 	a.staleText(c, p)
 }
 
+func (a *App) headFactsWidth(c *ui.Context) float32 {
+	var w float32
+	add := func(text, font string, weight int) {
+		if text != "" {
+			w += kit.Space8 + textWidth(c, text, font, kit.Meta, weight)
+		}
+	}
+	add(a.Status.Gauge.Text, kit.Mono, gaugeWeight(a.Status.Gauge.Level))
+	if sup := a.Status.Supervisor; sup != nil && sup.Pending > 0 {
+		add(fmt.Sprintf("%d queued", sup.Pending), kit.Sans, 400)
+	}
+	if m, ok := a.linkOf(a.Fleet); ok {
+		add(m.word, kit.Sans, 700)
+		w += 2*kit.Space8 + 16 + 5
+	}
+	if a.staleWord() != "" {
+		add("Stale · retrying", kit.Sans, 400)
+	}
+	return w
+}
+
+func gaugeWeight(level string) int {
+	if level == "fail" {
+		return 700
+	}
+	return 400
+}
+
 func (a *App) hasFacts() bool {
 	if _, ok := a.linkOf(a.Fleet); ok {
 		return true
