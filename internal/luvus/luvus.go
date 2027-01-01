@@ -220,8 +220,8 @@ func Ensure(ctx context.Context, c Client, start func() error) (Capabilities, er
 
 var (
 	pingWait     = 5 * time.Second
-	serverExitBy = 10 * time.Second
-	muteAfter    = DefaultTimeout
+	ServerExitBy = 10 * time.Second
+	MuteAfter    = DefaultTimeout
 	cancelGrace  = time.Second
 )
 
@@ -255,7 +255,7 @@ func (c Client) replies(ctx context.Context) bool {
 		err := c.Call(ctx, "ping", nil, nil)
 		return err == nil || errors.As(err, &refusal)
 	}
-	window, cancel := context.WithTimeout(ctx, muteAfter)
+	window, cancel := context.WithTimeout(ctx, MuteAfter)
 	defer cancel()
 	for ; window.Err() == nil; time.Sleep(500 * time.Millisecond) {
 		if replied(window) {
@@ -289,7 +289,7 @@ func (c Client) StopServer(ctx context.Context, sessionDir string, kill func(pid
 	stopErr := c.Call(ctx, "server.stop", nil, nil)
 	var refusal *Error
 	refused := errors.As(stopErr, &refusal)
-	waitCtx, cancel := context.WithTimeout(ctx, serverExitBy)
+	waitCtx, cancel := context.WithTimeout(ctx, ServerExitBy)
 	defer cancel()
 	for ; waitCtx.Err() == nil; time.Sleep(50 * time.Millisecond) {
 		if _, err := os.Stat(file); !alive() && (err != nil || gone(c.ping(waitCtx, nil))) {
@@ -309,7 +309,7 @@ func (c Client) StopServer(ctx context.Context, sessionDir string, kill func(pid
 		asking, stop := signal.NotifyContext(ctx, os.Interrupt)
 		defer stop()
 		if c.Notice != nil {
-			upTo := muteAfter + cmp.Or(c.Timeout, DefaultTimeout)
+			upTo := MuteAfter + cmp.Or(c.Timeout, DefaultTimeout)
 			fmt.Fprintf(c.Notice, "hand: luvus server %d did not answer server.stop; asking it for at most %.0f seconds before ending it; Ctrl-C leaves it running\n", pid, upTo.Seconds())
 		}
 		replied := c.replies(asking)

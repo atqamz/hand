@@ -143,10 +143,11 @@ func (s *signIns) stop(c luvus.Client, t luvus.Terminal) error {
 			return err
 		}
 	}
+	var stopped error
 	if t.Root.PID == 0 && c.Running(ctx) {
 		terms, err := c.Inventory(ctx)
 		if err != nil {
-			return runtimeErr(err)
+			stopped = runtimeErr(err)
 		}
 		for _, left := range terms {
 			if left.Label == signInLabel {
@@ -154,11 +155,10 @@ func (s *signIns) stop(c luvus.Client, t luvus.Terminal) error {
 			}
 		}
 	}
-	var stopped error
 	if t.Root.PID != 0 {
 		stopped = stopGroup(t.Root.PID, t.Root.StartMarker)
 	}
-	return errors.Join(stopped, c.StopServer(ctx, dir, stopRoot))
+	return errors.Join(stopped, c.StopServer(context.Background(), dir, stopRoot))
 }
 
 func (s *signIns) end() error {
