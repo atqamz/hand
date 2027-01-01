@@ -16,6 +16,7 @@ type unheardWake struct {
 	alerted, rev int64
 	still        time.Time
 	looked       time.Time
+	late         bool
 }
 
 func (w *watcher) turnSeen(ctx context.Context, status string) error {
@@ -37,7 +38,7 @@ func (w *watcher) unansweredWake(ctx context.Context, c luvus.Client, caps luvus
 		return err
 	}
 	if !ok {
-		w.unheard.alerted = 0
+		w.unheard.alerted, w.unheard.still = 0, time.Time{}
 		return nil
 	}
 	ag, err := c.Explain(ctx, sup.PaneID)
@@ -56,10 +57,11 @@ func (w *watcher) unansweredWake(ctx context.Context, c luvus.Client, caps luvus
 		return nil
 	}
 	now := w.r.env.Now()
-	if w.unheard.still.IsZero() || s.ContentRevision != w.unheard.rev || now.Sub(w.unheard.looked) > w.every+uncheckedGap {
+	late := !w.unheard.still.IsZero() && now.Sub(w.unheard.looked) > w.every+uncheckedGap
+	if w.unheard.still.IsZero() || s.ContentRevision != w.unheard.rev || late && !w.unheard.late {
 		w.unheard.rev, w.unheard.still = s.ContentRevision, now
 	}
-	w.unheard.looked = now.Round(0)
+	w.unheard.looked, w.unheard.late = now.Round(0), late
 	again := w.unheard.resent != 0 && wake.From == w.unheard.from
 	_, limited := harness.Limit(sup.Harness, s.Text)
 	if limited || now.Sub(wake.At) < stuckWakeAfter || now.Sub(w.unheard.still) < update.StillFor {
