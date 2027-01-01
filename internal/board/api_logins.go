@@ -85,14 +85,15 @@ func (b *Board) loginStates(ctx context.Context, listed []harness.Account) (map[
 		c.listed = listed
 		c.states.drop()
 	}
-	c.mu.Unlock()
-	return c.states.get(ctx, loginsAge, func(ctx context.Context) (map[harness.Account]LoginState, error) {
+	wait := c.states.join(loginsAge, func(ctx context.Context) (map[harness.Account]LoginState, error) {
 		out := map[harness.Account]LoginState{}
 		for i, s := range b.o.Logins(ctx, listed) {
 			out[listed[i]] = s
 		}
 		return out, nil
 	})
+	c.mu.Unlock()
+	return wait(ctx)
 }
 
 type fleetAccounts struct {
