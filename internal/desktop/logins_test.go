@@ -68,6 +68,8 @@ func madeUpLogins() desktop.Logins {
 			{Harness: "codex", Name: "old", State: "not checked", Unlisted: true, Uses: []desktop.LoginUse{{Fleet: "orchard"}}},
 			{Harness: "codex", Name: "yard", Folder: "/made/up/.codex-yard", State: "no folder"},
 		},
+		Projects: []string{"garden", "pier"},
+		Defaults: []desktop.LoginChoice{{Harness: "claude", Project: "garden", Account: "studio"}, {Harness: "codex", Account: "work"}},
 	}
 }
 

@@ -31,6 +31,8 @@ type fixture struct {
 	sec            secretFake
 	acc            accountFake
 	li             loginFake
+	loginLog       []desktop.LoginChange
+	loginErr       error
 	gc             desktop.GC
 	gcErr          error
 	gcConflict     bool
