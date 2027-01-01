@@ -35,7 +35,7 @@ func TestOnlyTheHostReachesTheAccountsOfTheComputer(t *testing.T) {
 			t.Errorf("a runner on %s %s = %d: %s", rt.method, rt.path, rec.Code, rec.Body)
 		}
 	}
-	if walked < 6 {
+	if walked < 10 {
 		t.Fatalf("%d routes walked", walked)
 	}
 }

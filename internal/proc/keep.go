@@ -32,6 +32,13 @@ func init() {
 	}
 }
 
+type Left struct {
+	error
+	Gone <-chan struct{}
+}
+
+func (l Left) Unwrap() error { return l.error }
+
 func Patient(ctx context.Context, cmd *exec.Cmd) error {
 	if cmd.Err != nil {
 		return cmd.Err
@@ -61,8 +68,11 @@ func Patient(ctx context.Context, cmd *exec.Cmd) error {
 	if err := keeper.Start(); err != nil {
 		return err
 	}
-	done := make(chan error, 1)
-	go func() { done <- keeper.Wait() }()
+	done, gone := make(chan error, 1), make(chan struct{})
+	go func() {
+		done <- keeper.Wait()
+		close(gone)
+	}()
 	select {
 	case err := <-done:
 		why, ok := strings.CutPrefix(string(errOut.head), noStart)
@@ -73,7 +83,7 @@ func Patient(ctx context.Context, cmd *exec.Cmd) error {
 	case <-ctx.Done():
 		out.shut()
 		errOut.shut()
-		return ctx.Err()
+		return Left{ctx.Err(), gone}
 	}
 }
 

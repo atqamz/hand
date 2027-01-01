@@ -73,6 +73,7 @@ Every `200` and `304` of a fleet's endpoints carries `X-Hand-Cursor`; a client m
 | `GET /api/v1/mcp` | `MCP`: the fleet's `default` set, the `projects` that have their own, the `sets` in `mcp/`, the `findings` in them and the shared `services` with their state; see [MCP defaults](#mcp-defaults) | none; `hand mcp default` |
 | `GET /api/v1/accounts` | `Accounts`: the Claude accounts with their share per workday, the fleet's own account and its spare; see [Accounts](#accounts) | the Desktop Accounts page |
 | `GET /api/v1/accounts/logins` | `Logins`: the Claude and Codex accounts of this computer, their sign-in status and what uses them; host session only; see [Accounts](#accounts) | the Desktop Accounts page; `hand account` |
+| `GET /api/v1/accounts/sign-in` | `SignIns`: the sign-in that is open and its screen; `?after=N` waits for a change; host session only; see [Accounts](#accounts) | the Desktop Accounts page |
 | `GET /api/v1/doc/{path}[?page=N]` | `DocFolder` for a folder (entries and pager) or `DocFile` for a file (name, kind, size, time, neighbours); see [Documents](#documents) | the Desktop document viewer; the Android app |
 | `GET /api/v1/doc/{path}?raw` | not an envelope: the file's bytes (see `?raw` below) | the Desktop document viewer and Download |
 | `GET /api/v1/doc/{path}?from=N` or `?lines=M` (either, or both) | `DocWindow`: those lines of a text file and where the next ones start | the viewer's text lines |
@@ -123,6 +124,7 @@ Every `200` and `304` of a fleet's endpoints carries `X-Hand-Cursor`; a client m
 | `POST /api/v1/mcp/default` | the same `MCP` the GET returns, after the change | none; `hand mcp default` |
 | `POST /api/v1/accounts/share`, `POST /api/v1/accounts/spare` | the same `Accounts` the GET returns, after the change; host session only; see [Accounts](#accounts) | the Desktop Accounts page |
 | `POST /api/v1/accounts/add`, `POST /api/v1/accounts/remove`, `POST /api/v1/accounts/default` | the same `Logins` the GET returns, after the change; host session only; see [Accounts](#accounts) | the Desktop Accounts page; `hand account default` for the last |
+| `POST /api/v1/accounts/sign-in`, `POST /api/v1/accounts/sign-in/input`, `POST /api/v1/accounts/sign-in/stop` | the same `SignIns` the GET returns, after the change; host session only; see [Accounts](#accounts) | the Desktop Accounts page |
 | `POST /api/v1/models/refresh` | the same `Models` the GET returns, after the refresh started | the overflow menu's Refresh models |
 | `POST /api/v1/attempt/{aN}/keys` | the same `AttemptDetail` the GET returns, after the key press | the attempt detail's key buttons |
 | `POST /api/v1/attempt/{aN}/clean` | the same `AttemptDetail` the GET returns, after the worktree was removed | the Kept ticket's clean buttons |
@@ -995,11 +997,23 @@ The accounts themselves have routes of their own, in `meta.features` as `account
 
 | Route | Body |
 |---|---|
-| `POST /api/v1/accounts/add` | `{"harness": "claude" or "codex", "account": NAME}`; the folder is `~/.claude-NAME` or `~/.codex-NAME`, and Hand does not make it |
+| `POST /api/v1/accounts/add` | `{"harness": "claude" or "codex", "account": NAME}`; the folder is `~/.claude-NAME` or `~/.codex-NAME`, which is made at the first sign-in |
 | `POST /api/v1/accounts/remove` | `{"harness": HARNESS, "account": NAME}`, and `"sign_out": true` to run `claude auth logout` or `codex logout` in the folder too |
 | `POST /api/v1/accounts/default` | `{"harness": HARNESS, "account": NAME}` for this fleet, and `"project": NAME` for one project; `""` as the account clears the choice |
 
 A removal takes the name out of `accounts.json`, turns this fleet's spare off when it was that account, and removes its share. The folder stays, with the sign-in in it unless `sign_out` ended it. It is refused with `409 conflict` while a worker or a supervisor of any fleet on this computer runs on the account, a fleet or a project starts new work on it, another fleet has it as its spare, a fleet cannot be read, or `CLAUDE_CONFIG_DIR` or `CODEX_HOME` of the Board names its folder, which would become the default login without the name. The Board takes the name out, asks the fleets once more, and only then signs the account out, so no new work starts on it meanwhile. When that second look finds a use, or the sign-out fails or takes longer than 30 s, it puts the name back and answers `409 conflict`. A sign-out that took too long may still finish, so read the status again. When the name cannot be put back, the message names the account and its folder. The removal goes on when the caller leaves, and a client should wait longer than 30 s for it, and for an `add` that waits behind it. `warn` names each fleet whose folder is missing or moved, because what it uses was not checked. `409 conflict` also answers a name or a folder that is listed already, a folder that `CLAUDE_CONFIG_DIR` or `CODEX_HOME` of the Board names, an `accounts.json` that is a link to a missing file, and a choice of the fleet's spare account, listed or not. `400 bad_request` answers a name that is not allowed and an `accounts.json` with a fault, which is never overwritten. `404 not_found` answers an account that the file does not list and an unknown project.
+
+The sign-in routes run the harness's own sign-in in a folder of `accounts.json` and pass its terminal through. They are for the host's session only, the read included. Hand reads no credential file: it asks the harness's status command.
+
+| Route | Body |
+|---|---|
+| `POST /api/v1/accounts/sign-in` | `{"harness": HARNESS, "account": NAME}`; makes the folder when it is missing, then starts `codex login`, `claude` in an empty folder, or `claude auth login` |
+| `POST /api/v1/accounts/sign-in/input` | `{"id": ID}` and one of `"text"` (typed as it is, control characters included), `"paste"` (one paste) or `"key"`: `enter`, `escape`, `tab`, `backtab`, `up`, `down`, `left`, `right`, `home`, `end`, `backspace`, `delete`, `pageup`, `pagedown` |
+| `POST /api/v1/accounts/sign-in/stop` | `{"id": ID}`; ends the program and answers when nothing of it is left |
+
+Each answers `{sign_in}`, which is `null` or `{id, harness, account, running, signed_in, why, screen, cursor, revision}`. `screen` is 24 rows of at most 80 columns, joined by newlines: text and colour sequences (`ESC [ … m`) and no other control character, and still text of a program, so a client shows it as data. `cursor` is `{line, column}`, counted from 0 in characters, and absent while the program hides it. `signed_in` turns `true` once the status command says so, when its first answer was `not signed in`. For an account that was signed in before, and when the first answer was `unknown`, it turns `true` only when the program ends with exit code 0. An `unknown` ends the repeated check, and Hand asks once more when the program has ended. It starts no second status command for an account while one that did not answer still runs. `running` is `false` and `why` has the reason once the program has ended. `GET /api/v1/accounts/sign-in?after=REVISION` answers when `revision` is another one, or after 20 seconds.
+
+One sign-in is open at a time in a fleet. Two fleets do not see each other's sign-in, so both can sign in to the same account at once. Starting the open one again answers it as it is, and starting another account is `409 conflict` until the first has ended. Hand closes a sign-in when nothing has read it or typed in it for 2 minutes, and after 15 minutes at most. The screen, what is typed and what is pasted live in memory only and stand in no event, log or error text. `409 conflict` also answers a program that is not installed, a terminal that does not take the input, a fault of `accounts.json`, and the removal of an account while it is being signed in. `404 not_found` answers an account that the file does not list, `default` included, and an `id` that is not open.
 
 ### Secrets
 
