@@ -193,7 +193,7 @@ func screenWith(t *testing.T, term cli.SignInTerminal, want string) string {
 func TestLiveASignInTakesKeysAndLeavesNothing(t *testing.T) {
 	rig := newSignInRig(t, nil)
 	s := cli.NewSignIns(rig.h.env(nil, nil), rig.h.home, rig.id)
-	a := hh.Account{Harness: "claude", Name: "work", Folder: filepath.Join(rig.h.vars["HOME"], ".claude-work")}
+	a := hh.Account{Harness: "claude", Name: "work", Folder: filepath.Join(rig.h.vars["SECONDHAND_HOME"], "accounts", "claude-work")}
 	ctx := context.Background()
 	term, err := s.Start(ctx, a)
 	if err != nil {
@@ -245,7 +245,7 @@ func TestLiveAStubbornSignInIsEndedByTheNextBoard(t *testing.T) {
 	rig := newSignInRig(t, map[string]string{"stubborn": "1"})
 	setWait(t, cli.StopGrace, 300*time.Millisecond)
 	first := cli.NewSignIns(rig.h.env(nil, nil), rig.h.home, rig.id)
-	a := hh.Account{Harness: "claude", Name: "work", Folder: filepath.Join(rig.h.vars["HOME"], ".claude-work")}
+	a := hh.Account{Harness: "claude", Name: "work", Folder: filepath.Join(rig.h.vars["SECONDHAND_HOME"], "accounts", "claude-work")}
 	term, err := first.Start(context.Background(), a)
 	if err != nil {
 		t.Fatal(err)
@@ -258,7 +258,7 @@ func TestLiveAStubbornSignInIsEndedByTheNextBoard(t *testing.T) {
 
 func TestLiveABoardSignsInAndLeavesNothingWhenItStops(t *testing.T) {
 	rig := newSignInRig(t, map[string]string{"helper": "1"})
-	folder := filepath.Join(rig.h.vars["HOME"], ".claude-work")
+	folder := filepath.Join(rig.h.vars["SECONDHAND_HOME"], "accounts", "claude-work")
 	writeAccounts(t, rig.h, map[string]map[string]string{"claude": {"work": folder}})
 	base, stop := startBoard(t, rig.h, "127.0.0.1")
 	fleetURL, token := fleetPage(t, base, rig.h)

@@ -1008,7 +1008,7 @@ The accounts themselves have routes of their own, in `meta.features` as `account
 
 | Route | Body |
 |---|---|
-| `POST /api/v1/accounts/add` | `{"harness": "claude" or "codex", "account": NAME}`; the folder is `~/.claude-NAME` or `~/.codex-NAME`, which is made at the first sign-in |
+| `POST /api/v1/accounts/add` | `{"harness": "claude" or "codex", "account": NAME}`; the folder is `accounts/claude-NAME` or `accounts/codex-NAME` in `~/.secondhand` (`$SECONDHAND_HOME`), which is made with mode `0700`, or used as it is when it is there already |
 | `POST /api/v1/accounts/remove` | `{"harness": HARNESS, "account": NAME}`, and `"sign_out": true` to run `claude auth logout` or `codex logout` in the folder too |
 | `POST /api/v1/accounts/default` | `{"harness": HARNESS, "account": NAME}` for this fleet, and `"project": NAME` for one project; `""` as the account clears the choice |
 

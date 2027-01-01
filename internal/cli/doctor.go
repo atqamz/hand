@@ -259,7 +259,7 @@ func (r *runner) doctorRestorePoints(c *checks, root, id string) {
 }
 
 func (r *runner) doctorLayout(c *checks, root, id string) {
-	c.add("machine-local", "info", fmt.Sprintf("this machine keeps worktrees/, index/, board.* and iroh/ (the Board's pid, address, peer secret and Companion key), models/ (keeps the fleets from each refreshing the same lists) and backups/hand.* (old hand binaries) in %s; the fleet keeps luvus/%s-%s, backups/ and cache/models", root, runtime.GOOS, runtime.GOARCH))
+	c.add("machine-local", "info", fmt.Sprintf("this machine keeps worktrees/, index/, board.* and iroh/ (the Board's pid, address, peer secret and Companion key), models/ (keeps the fleets from each refreshing the same lists), backups/hand.* (old hand binaries) and accounts/ (the logins of the accounts that Hand added) in %s; the fleet keeps luvus/%s-%s, backups/ and cache/models", root, runtime.GOOS, runtime.GOARCH))
 	var old []string
 	_, own, _ := luvus.LoadFleetPin(fleet.LuvusStore(r.home))
 	if _, err := os.Stat(filepath.Join(fleet.OldLuvusStore(root), "pin.json")); err == nil && own {

@@ -57,14 +57,14 @@ func TestAChangeOfTheAccountsKeepsTheRestOfTheFile(t *testing.T) {
 		fails        error
 		says         string
 	}{
-		{"add without a file", "", add("codex", "work"), `{"codex":{"work":"HOME/.codex-work"}}`, nil, ""},
-		{"add beside what Hand does not know", listed, add("claude", "new"), `{"note":{"z":1,"a":[2.50]},"claude":{"work":"ROOT/w","side":"ROOT/s","new":"HOME/.claude-new"}}`, nil, ""},
-		{"add after a byte order mark", "\ufeff" + `{"claude":{}}`, add("claude", "new"), `{"claude":{"new":"HOME/.claude-new"}}`, nil, ""},
+		{"add without a file", "", add("codex", "work"), `{"codex":{"work":"ROOT/accounts/codex-work"}}`, nil, ""},
+		{"add beside what Hand does not know", listed, add("claude", "new"), `{"note":{"z":1,"a":[2.50]},"claude":{"work":"ROOT/w","side":"ROOT/s","new":"ROOT/accounts/claude-new"}}`, nil, ""},
+		{"add after a byte order mark", "\ufeff" + `{"claude":{}}`, add("claude", "new"), `{"claude":{"new":"ROOT/accounts/claude-new"}}`, nil, ""},
 		{"remove", listed, remove("claude", "work", keepAccount), `{"note":{"z":1,"a":[2.50]},"claude":{"side":"ROOT/s"}}`, nil, ""},
 		{"remove a used one", listed, remove("claude", "work", func(Account) error { return stop }), "", stop, "a worker uses it"},
 		{"remove an unlisted one", listed, remove("codex", "work", keepAccount), "", state.ErrNotFound, `no codex account "work"`},
 		{"add a listed name", listed, add("claude", "work"), "", state.ErrConflict, "listed already"},
-		{"add a listed folder", `{"claude":{"other":"HOME/.claude-new"}}`, add("claude", "new"), "", state.ErrConflict, "folder of claude (other)"},
+		{"add a listed folder", `{"claude":{"other":"ROOT/accounts/claude-new"}}`, add("claude", "new"), "", state.ErrConflict, "folder of claude (other)"},
 		{"add over a file", listed, add("claude", "file"), "", state.ErrConflict, "not a folder"},
 		{"add to a cut file", `{"claude":{"work":`, add("claude", "new"), "", state.ErrInvalid, "not JSON"},
 		{"remove from a cut file", `{"claude":{"work":`, remove("claude", "work", keepAccount), "", state.ErrInvalid, "not JSON"},
@@ -81,13 +81,13 @@ func TestAChangeOfTheAccountsKeepsTheRestOfTheFile(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			r := writeRig{home: t.TempDir(), root: t.TempDir()}
 			fill := func(s string) string {
-				for word, folder := range map[string]string{"HOME": r.home, "ROOT": r.root} {
-					q := quote(folder)
-					s = strings.ReplaceAll(s, word+"/", q[1:len(q)-1]+strings.Trim(quote(string(filepath.Separator)), `"`))
-				}
-				return s
+				inner := func(s string) string { return strings.Trim(quote(s), `"`) }
+				return strings.NewReplacer("ROOT", inner(r.root), "/", inner(string(filepath.Separator))).Replace(s)
 			}
-			if err := os.WriteFile(filepath.Join(r.home, ".claude-file"), nil, 0o600); err != nil {
+			if err := os.Mkdir(filepath.Join(r.root, "accounts"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(r.root, "accounts", "claude-file"), nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
 			before := fill(c.before)
@@ -158,13 +158,58 @@ func TestOnlyAChoiceGoesOnWhereNoLockCanBeMade(t *testing.T) {
 	}
 }
 
+func TestAnAddedAccountGetsAPrivateFolderOfHand(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	own := filepath.Join(home, ".secondhand")
+	for name, c := range map[string]struct {
+		r    writeRig
+		root string
+	}{
+		"Hand's own folder":   {writeRig{home: home}, own},
+		"a folder of its own": {writeRig{home: home, root: filepath.Join(home, "a b")}, filepath.Join(home, "a b")},
+	} {
+		shared, earlier, here := filepath.Join(c.root, "accounts"), filepath.Join(home, ".claude-work"), filepath.Join(c.root, "accounts", "claude-here")
+		for _, folder := range []string{earlier, here} {
+			if err := os.MkdirAll(folder, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(folder, "login"), []byte("made up"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, account := range []string{"work", "here"} {
+			a, err := AddAccount(c.r.getenv, "claude", account)
+			if want := filepath.Join(shared, "claude-"+account); err != nil || !SameFolder(a.Folder, want) {
+				t.Fatalf("%s: %+v, %v, want the folder %s", name, a, err, want)
+			}
+		}
+		for folder, want := range map[string]int{filepath.Join(shared, "claude-work"): 0, here: 1, earlier: 1} {
+			if files, err := os.ReadDir(folder); err != nil || len(files) != want {
+				t.Errorf("%s: %s holds %v, %v, want %d", name, folder, files, err, want)
+			}
+		}
+		if runtime.GOOS == "windows" {
+			continue
+		}
+		for folder, want := range map[string]os.FileMode{shared: 0o700, filepath.Join(shared, "claude-work"): 0o700, here: 0o755, earlier: 0o755} {
+			if info, err := os.Stat(folder); err != nil || info.Mode().Perm() != want {
+				t.Errorf("%s: %s is %v, %v, want %v", name, folder, info.Mode(), err, want)
+			}
+		}
+	}
+}
+
 func TestAnAddedAccountIsNotTheDefaultLogin(t *testing.T) {
 	t.Parallel()
 	r := writeRig{home: t.TempDir(), root: t.TempDir()}
 	if err := os.Mkdir(filepath.Join(r.home, ".claude"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(filepath.Join(r.home, ".claude"), filepath.Join(r.home, ".claude-work")); err != nil {
+	if err := os.Mkdir(filepath.Join(r.root, "accounts"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(r.home, ".claude"), filepath.Join(r.root, "accounts", "claude-work")); err != nil {
 		t.Skip(err)
 	}
 	if _, err := AddAccount(r.getenv, "claude", "work"); !errors.Is(err, state.ErrConflict) || r.text(t) != "" {
@@ -174,8 +219,8 @@ func TestAnAddedAccountIsNotTheDefaultLogin(t *testing.T) {
 
 func TestAnAddedAccountIsNotTheChosenDefaultLogin(t *testing.T) {
 	t.Parallel()
-	home := t.TempDir()
-	r := writeRig{home: home, root: t.TempDir(), claude: filepath.Join(home, ".claude-work")}
+	root := t.TempDir()
+	r := writeRig{home: t.TempDir(), root: root, claude: filepath.Join(root, "accounts", "claude-work")}
 	if _, err := AddAccount(r.getenv, "claude", "work"); !errors.Is(err, state.ErrConflict) || r.text(t) != "" {
 		t.Fatalf("the folder of CLAUDE_CONFIG_DIR: err %v, file %q", err, r.text(t))
 	}

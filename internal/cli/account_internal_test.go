@@ -52,11 +52,11 @@ func TestTranscriptsOfAnAccountAddedLaterAreFound(t *testing.T) {
 func TestSignInCommandRunsAsPrinted(t *testing.T) {
 	t.Parallel()
 	cases := []struct{ goos, harness, folder, state, want string }{
-		{"linux", "claude", "/home/me/.claude-work", accountSignedOut, "CLAUDE_CONFIG_DIR=/home/me/.claude-work claude"},
+		{"linux", "claude", "/home/me/.secondhand/accounts/claude-work", accountSignedOut, "CLAUDE_CONFIG_DIR=/home/me/.secondhand/accounts/claude-work claude"},
 		{"darwin", "claude", "/Users/me/it's here", accountNoFolder, `CLAUDE_CONFIG_DIR='/Users/me/it'\''s here' claude`},
-		{"linux", "codex", "/home/me/.codex-work", accountSignedOut, "CODEX_HOME=/home/me/.codex-work codex login"},
-		{"linux", "codex", "/home/me/.codex-work", accountNoFolder, "mkdir -p /home/me/.codex-work && CODEX_HOME=/home/me/.codex-work codex login"},
-		{"windows", "claude", `C:\Users\me\.claude-work`, accountSignedOut, `$env:CLAUDE_CONFIG_DIR='C:\Users\me\.claude-work'; claude`},
+		{"linux", "codex", "/home/me/.secondhand/accounts/codex-work", accountSignedOut, "CODEX_HOME=/home/me/.secondhand/accounts/codex-work codex login"},
+		{"linux", "codex", "/home/me/.secondhand/accounts/codex-work", accountNoFolder, "mkdir -p /home/me/.secondhand/accounts/codex-work && CODEX_HOME=/home/me/.secondhand/accounts/codex-work codex login"},
+		{"windows", "claude", `C:\Users\me\.secondhand\accounts\claude-work`, accountSignedOut, `$env:CLAUDE_CONFIG_DIR='C:\Users\me\.secondhand\accounts\claude-work'; claude`},
 		{"windows", "codex", `C:\it's`, accountNoFolder, `mkdir 'C:\it''s'; $env:CODEX_HOME='C:\it''s'; codex login`},
 	}
 	for _, c := range cases {
