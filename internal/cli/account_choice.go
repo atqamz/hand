@@ -223,6 +223,11 @@ func cmdAccountDefault(r *runner, args []string) error {
 	name := ""
 	if !*clear {
 		if name = pos[1]; name != state.DefaultAccount {
+			release, err := harness.HoldAccounts(r.env.Getenv)
+			if err != nil {
+				return err
+			}
+			defer release()
 			if _, err := findAccount(r.env.Getenv, pos[0], name); err != nil {
 				return fmt.Errorf("%w: account default: %v", state.ErrInvalid, err)
 			}

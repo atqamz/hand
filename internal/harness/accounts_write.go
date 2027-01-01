@@ -105,17 +105,26 @@ func RemoveAccount(getenv func(string) string, harness, name string, before, aft
 	})
 }
 
-func updateAccounts(getenv func(string) string, removed *Account, after func(Account) error, change func([]Account, []accountsEntry) ([]accountsEntry, error)) error {
-	path, err := AccountsPath(getenv)
-	if err != nil {
-		return err
+func HoldAccounts(getenv func(string) string) (release func(), err error) {
+	_, release, err = holdAccounts(getenv)
+	return release, err
+}
+
+func holdAccounts(getenv func(string) string) (path string, release func(), err error) {
+	if path, err = AccountsPath(getenv); err != nil {
+		return "", nil, err
 	}
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		path = real
 	} else if _, lerr := os.Lstat(path); errors.Is(err, fs.ErrNotExist) && lerr == nil {
-		return fmt.Errorf("%w: %s is a link to a file that does not exist", state.ErrConflict, path)
+		return "", nil, fmt.Errorf("%w: %s is a link to a file that does not exist", state.ErrConflict, path)
 	}
-	release, err := flock.Hold(path + ".lock")
+	release, err = flock.Hold(path + ".lock")
+	return path, release, err
+}
+
+func updateAccounts(getenv func(string) string, removed *Account, after func(Account) error, change func([]Account, []accountsEntry) ([]accountsEntry, error)) error {
+	path, release, err := holdAccounts(getenv)
 	if err != nil {
 		return err
 	}

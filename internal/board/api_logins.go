@@ -355,12 +355,8 @@ func (b *Board) apiLoginRemove(w http.ResponseWriter, r *http.Request) {
 		reply = reply.and("not checked, because the folder is missing or moved: fleet " + strings.Join(away, ", "))
 	}
 	if err == nil && in.Harness == budget.Harness {
-		if spare, serr := b.st.AccountSpare(ctx, in.Harness); serr != nil {
-			reply = reply.and(accountFault(serr))
-		} else if spare == in.Account {
-			if _, serr := b.st.SetAccountSpare(ctx, in.Harness, ""); serr != nil {
-				reply = reply.and("the spare account could not be turned off: " + accountFault(serr))
-			}
+		if serr := b.st.DropAccountSpare(ctx, in.Harness, in.Account); serr != nil {
+			reply = reply.and("the spare account could not be turned off: " + accountFault(serr))
 		}
 		shares, serr := budget.Load(getenv)
 		if _, has := budget.Find(shares, in.Harness, in.Account); has {
@@ -431,6 +427,11 @@ func (b *Board) chooseLogin(ctx context.Context, project, harnessName, name stri
 		}
 	}
 	if name != "" && name != state.DefaultAccount {
+		release, err := harness.HoldAccounts(b.o.Harness.Getenv)
+		if err != nil {
+			return err
+		}
+		defer release()
 		listed, err := harness.LoadAccounts(b.o.Harness.Getenv)
 		if err != nil {
 			return err

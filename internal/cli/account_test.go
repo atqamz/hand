@@ -20,7 +20,10 @@ import (
 
 	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/fakebin"
+	"github.com/atqamz/hand/internal/flock"
+	accounts "github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/proc"
+	"github.com/atqamz/hand/internal/state"
 )
 
 func accountMain(args []string) int {
@@ -403,4 +406,51 @@ func TestAStatusCommandThatHangsIsNotStartedAgain(t *testing.T) {
 		got, err := os.ReadFile(log)
 		return err == nil && string(got) == "auth status\nauth status\n"
 	})
+}
+
+func TestAnAccountIsNotChosenWhileItIsRemoved(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.ok("init")
+	h.vars["HOME"] = t.TempDir()
+	writeAccounts(t, h, map[string]map[string]string{"claude": {"work": t.TempDir()}})
+	getenv := func(name string) string { return h.vars[name] }
+	chosen := func() string {
+		st, err := state.OpenRead(filepath.Join(h.home, "hand.db"))
+		if err != nil {
+			t.Error(err)
+			return ""
+		}
+		defer st.Close()
+		defaults, err := st.AccountDefaults(t.Context())
+		if err != nil {
+			t.Error(err)
+		}
+		return defaults.Named("", "claude")
+	}
+	removed, once := make(chan error, 1), false
+	h.onGetenv = func(name string) {
+		held, err := flock.Held(filepath.Join(h.vars["SECONDHAND_HOME"], "accounts.json.lock"))
+		if name != "HOME" || once || err != nil {
+			return
+		}
+		once = true
+		remove := func() {
+			removed <- accounts.RemoveAccount(getenv, "claude", "work", func(accounts.Account) error {
+				if chosen() == "work" {
+					return state.ErrConflict
+				}
+				return nil
+			}, func(accounts.Account) error { return nil })
+		}
+		if held {
+			go remove()
+			return
+		}
+		remove()
+	}
+	h.ok("account", "default", "claude", "work")
+	if err := <-removed; !errors.Is(err, state.ErrConflict) || chosen() != "work" {
+		t.Fatalf("removal = %v while the fleet chose %q", err, chosen())
+	}
 }

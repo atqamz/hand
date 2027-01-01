@@ -18,6 +18,7 @@ import (
 
 	"github.com/atqamz/hand/internal/board"
 	"github.com/atqamz/hand/internal/fleet"
+	"github.com/atqamz/hand/internal/flock"
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/state"
 )
@@ -455,5 +456,57 @@ func TestAPILoginsRefusesToAddOrRemove(t *testing.T) {
 	for _, path := range []string{"add", "remove"} {
 		testAPIError(t, apiPostRaw(t, r.fx.handler(), loginsPath+path, removeSide, token, true), http.StatusForbidden, "forbidden")
 		testAPIError(t, apiPostRaw(t, r.fx.handler(), loginsPath+path, removeSide, "", true), http.StatusForbidden, "csrf_required")
+	}
+}
+
+func TestAPILoginsAChoiceAndARemovalDoNotCross(t *testing.T) {
+	for _, c := range []struct {
+		name, route, body string
+		removal           int
+	}{
+		{"the fleet's choice", "default", `{"harness":"claude","account":"work"}`, http.StatusConflict},
+		{"a project's choice", "default", `{"harness":"claude","account":"work","project":"hand"}`, http.StatusConflict},
+		{"the spare", "spare", `{"harness":"claude","account":"work"}`, http.StatusOK},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, _ := accountsFixture(t, "work")
+			var h http.Handler
+			var chosen atomic.Bool
+			removed := make(chan *httptest.ResponseRecorder, 1)
+			remove := func() {
+				removed <- apiPostRaw(t, h, loginsPath+"remove", `{"harness":"claude","account":"work"}`, token, true)
+			}
+			plain := r.fx.options.Harness.Getenv
+			r.fx.options.Harness.Getenv = func(name string) string {
+				if name == "HOME" && chosen.CompareAndSwap(false, true) {
+					if held, err := flock.Held(filepath.Join(r.root, "accounts.json.lock")); err != nil {
+						t.Error(err)
+					} else if held {
+						go remove()
+					} else {
+						remove()
+					}
+				}
+				return plain(name)
+			}
+			h = r.fx.handler()
+			if rec := apiPostRaw(t, h, loginsPath+c.route, c.body, token, true); rec.Code != http.StatusOK {
+				t.Fatalf("choice = %d: %s", rec.Code, rec.Body)
+			}
+			if rec := <-removed; rec.Code != c.removal {
+				t.Errorf("removal = %d, want %d: %s", rec.Code, c.removal, rec.Body)
+			}
+			defaults, err := r.fx.st.AccountDefaults(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			spare, err := r.fx.st.AccountSpare(t.Context(), "claude")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if listed := strings.Contains(r.read(t, "accounts.json"), `"work"`); !listed && (len(defaults) > 0 || spare != "") {
+				t.Errorf("choices %v and spare %q name an account that is gone", defaults, spare)
+			}
+		})
 	}
 }
