@@ -68,7 +68,7 @@ A sign-in takes the place of the Accounts page. It shows the screen of `claude` 
 
 The window keeps the screen, the keys and a pasted code in memory only while the sign-in is open, as `Secret` values that print as nothing. They reach no file, log, notice or announcement. A visit to another page leaves the sign-in open, and it is there on return; the Board ends it after 2 minutes without a window and after 15 minutes in any case. A window paired to another host offers no sign-in, and neither does an older Board.
 
-Known limits: dim, italic and struck text is drawn as plain text, a character two columns wide can move the rest of its row, text of an input method shows only once it is committed, and Alt with a letter is not sent.
+Known limits: a link that fills its row takes in the next row when that row holds one word alone, or starts with a word that has more than letters in it, because the screen does not say whether a link goes on. Dim, italic and struck text is drawn as plain text, a character two columns wide can move the rest of its row, text of an input method shows only once it is committed, and Alt with a letter is not sent.
 
 ## Secrets
 

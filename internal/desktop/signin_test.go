@@ -403,6 +403,31 @@ func TestTheEndOfASignIn(t *testing.T) {
 	}
 }
 
+func TestALinkEndsBeforeTheTextBelowIt(t *testing.T) {
+	full := "https://sign-in.example/" + strings.Repeat("a1", 28)
+	for _, c := range []struct{ name, next, want string }{
+		{"a sentence", "Paste code here", full},
+		{"an indented sentence", "  Paste code here", full},
+		{"the rest of the link", "e&state=pretend", full + "e&state=pretend"},
+		{"the rest of the link in letters", "pretend", full + "pretend"},
+		{"the rest of the link before a word", "e&state=pretend to go on", full + "e&state=pretend"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := signInFixture(t)
+			app, tt := signInPage(t, f)
+			now := signInRunning(full+"\n"+c.next, 0, 0)
+			now.Revision = 2
+			f.si.now = &now
+			pollLogins(app)()
+			tt.Frame()
+			step(t, tt, openSignIn)
+			if got := tt.OpenedURLs(); !slices.Equal(got, []string{c.want}) {
+				t.Errorf("opened %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 func TestASignInStartsFromTheAccountsPage(t *testing.T) {
 	const refusedRow = "made up refusal"
 	studio, work := desktop.SignInStep{Harness: "claude", Account: "studio"}, desktop.SignInStep{Harness: "codex", Account: "work"}
