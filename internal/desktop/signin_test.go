@@ -68,7 +68,7 @@ func (f *fixture) SignInRun(ctx context.Context, id string, step desktop.SignInS
 		until, _ := ctx.Deadline()
 		f.si.opens = time.Until(until)
 		now := signInRunning(signInText, 9, 31)
-		now.Harness, now.Account = step.Harness, step.Account
+		now.Harness, now.Account, now.Machine = step.Harness, step.Account, step.Machine
 		f.si.now = &now
 	case "/stop":
 		f.si.now = nil
@@ -885,13 +885,14 @@ func TestHTTPClientSignsIn(t *testing.T) {
 	for range 2 {
 		check(c.SignIn(t.Context(), fleetID, 6))
 	}
-	steps := append([]desktop.SignInStep{{Harness: "codex", Account: "work"}, typed("a"), pasted("b"), {Verb: "/stop", ID: "made-up"}}, keyed("enter")...)
+	steps := append([]desktop.SignInStep{{Harness: "codex", Account: "work"}, {Harness: "codex", Account: "work", Machine: "attic"}, typed("a"), pasted("b"), {Verb: "/stop", ID: "made-up"}}, keyed("enter")...)
 	for _, s := range steps {
 		check(c.SignInRun(t.Context(), fleetID, s))
 	}
 	want := []string{
 		`GET /accounts/sign-in?after=6`, `GET /accounts/sign-in?after=6`,
 		`POST /accounts/sign-in {"account":"work","harness":"codex"}`,
+		`POST /accounts/sign-in {"account":"work","harness":"codex","machine":"attic"}`,
 		`POST /accounts/sign-in/input {"id":"made-up","text":"a"}`,
 		`POST /accounts/sign-in/input {"id":"made-up","paste":"b"}`,
 		`POST /accounts/sign-in/stop {"id":"made-up"}`,
@@ -920,6 +921,10 @@ func TestScenesSignIn(t *testing.T) {
 	done.SignedIn = true
 	ended := signInRunning("\x1b[1mWelcome to Claude Code\x1b[0m\n\n \x1b[31mThe code was not accepted.\x1b[0m", 0, 0)
 	ended.Running, ended.Why, ended.Cursor, ended.Account = false, "the program ended with exit status 1", nil, longLogin
+	code := signInRunning("Follow these steps to sign in with a device code:\n\n1. Open this link in your browser\n   \x1b[94mhttps://sign-in.example/codex/device\x1b[0m\n\n2. Enter this one-time code \x1b[90m(expires in 15 minutes)\x1b[0m\n   \x1b[94mPRET-END01\x1b[0m", 7, 13)
+	code.Harness, code.Account, code.Machine = "codex", "studio", "attic"
+	far := signInRunning(signInText, 9, 31)
+	far.Account, far.Machine = longLogin, strings.Repeat("loft-", 12)+"pc"
 	for _, s := range []struct {
 		name string
 		now  desktop.SignIn
@@ -931,9 +936,11 @@ func TestScenesSignIn(t *testing.T) {
 		{"244-sign-in-code", signInRunning(signInText+"pretend-code-0001", 9, 48), nil},
 		{"245-sign-in-done", done, nil},
 		{"246-sign-in-ended", ended, nil},
+		{"253-sign-in-machine-code", code, nil},
+		{"254-sign-in-machine-long", far, nil},
 	} {
 		for _, size := range [][2]int{{windowWidth, windowHeight}, {desktop.MinWindowWidth, desktop.MinWindowHeight}, {720, 760}} {
-			if size[0] != windowWidth && s.name != "241-sign-in-question" && s.name != "246-sign-in-ended" {
+			if size[0] != windowWidth && !slices.Contains([]string{"241-sign-in-question", "246-sign-in-ended", "254-sign-in-machine-long"}, s.name) {
 				continue
 			}
 			for _, dark := range []bool{false, true} {

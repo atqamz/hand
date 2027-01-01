@@ -21,6 +21,7 @@ type loginsState struct {
 	loaded   bool
 	manage   bool
 	machines bool
+	signsFar bool
 	far      map[string]*machineLogins
 	err      string
 	busy     bool
@@ -85,7 +86,7 @@ func (a *App) loadLogins() {
 			a.li.busy = false
 			if features != nil {
 				a.li.manage, a.si.can = slices.Contains(features, "accounts_manage"), slices.Contains(features, "account_sign_in")
-				a.li.machines = slices.Contains(features, "runner_accounts")
+				a.li.machines, a.li.signsFar = slices.Contains(features, "runner_accounts"), slices.Contains(features, "runner_sign_in")
 			}
 			if open != nil && open.Running && a.si.now == nil && a.si.gen == signInGen {
 				a.showSignIn(open)
@@ -250,7 +251,7 @@ func (l Login) about() string {
 
 func (a *App) loginRow(c *ui.Context, k kit.Colors, p palette, l Login, away bool) {
 	key, name, who := l.key(), shareLabel(l.Harness, l.Name), l.who()
-	signs := a.si.can && l.Machine == ""
+	signs := a.signsIn(l.Machine)
 	ui.Column(c.Key(key)).Gap(kit.Space8).Padding(kit.Space10, 0).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.line).Label("account " + who).Children(func() {
 		ui.Row(c).Gap(kit.Space12).AlignItems(ui.Center).Children(func() {
@@ -277,7 +278,7 @@ func (a *App) loginRow(c *ui.Context, k kit.Colors, p palette, l Login, away boo
 				in := kit.ButtonElement(c, k, key+":sign-in", text, 0, busy).Label(text + " to " + who)
 				a.loginFocus(in, key+":sign-in")
 				if in.Clicked() {
-					a.startSignIn(l.Harness, l.Name)
+					a.startSignIn(l.Harness, l.Name, l.Machine)
 				}
 			}
 			if !a.li.manage && (!signs || l.signedOut()) {
@@ -293,7 +294,7 @@ func (a *App) loginRow(c *ui.Context, k kit.Colors, p palette, l Login, away boo
 			}
 			more.PopoverMenuButton(func(m *ui.Menu) {
 				if signs && !l.signedOut() && m.Item("Sign in again").Disabled(busy).Chosen() {
-					a.startSignIn(l.Harness, l.Name)
+					a.startSignIn(l.Harness, l.Name, l.Machine)
 				}
 				if a.li.manage && m.Item("Remove…").Disabled(busy).Chosen() {
 					delete(a.li.failed, key)

@@ -16,6 +16,7 @@ const (
 	askAttic     = "Remove claude (studio) on attic from Hand?"
 	checkAttic   = "Check again, accounts of attic"
 	placeOfLogin = "Computer of the account: "
+	signInSide   = "Sign in to claude (side) on attic"
 )
 
 func attic(edit func(*desktop.Machine)) []desktop.Machine {
@@ -34,7 +35,7 @@ func atticFixture(t *testing.T) *fixture {
 	t.Helper()
 	inUTC(t)
 	f := signInFixture(t)
-	f.features = append(f.features, "runner_accounts")
+	f.features = append(f.features, "runner_sign_in", "runner_accounts")
 	f.li.far = map[string]desktop.Logins{"attic": {Accounts: []desktop.Login{
 		{Harness: "claude", Name: "default", State: "not checked"},
 		{Harness: "claude", Name: "studio", Folder: "/made/up/attic/claude-studio", State: "ok"},
@@ -80,7 +81,10 @@ func TestTheAccountsPageShowsEachMachine(t *testing.T) {
 		gone   []string
 		checks int
 	}{
-		{"connected", nil, nil, []string{listOfAttic, "attic", "connected", "account claude (studio) on attic", moreAttic}, []string{"Sign in to claude (side) on attic"}, 1},
+		{"connected", nil, nil, []string{listOfAttic, "attic", "connected", "account claude (studio) on attic", moreAttic, signInSide}, nil, 1},
+		{"a board that signs in on this computer only", func(f *fixture) {
+			f.features = slices.DeleteFunc(f.features, func(s string) bool { return s == "runner_sign_in" })
+		}, nil, []string{"attic", "connected", moreAttic, signInStudio}, []string{signInSide}, 1},
 		{"away", nil, awaySinceMorning, []string{listOfAttic, "away since 09:12", "Its accounts can be changed when it is connected again."}, []string{checkAttic, moreAttic}, 0},
 		{"another version", nil, func(m *desktop.Machine) { m.NeedsUpdate = true }, []string{"needs update", "It runs another version of Hand. Update Hand on it, then its accounts show here."}, []string{checkAttic, moreAttic}, 0},
 		{"paired and never started", nil, func(m *desktop.Machine) { m.State = "paired" }, []string{"not connected", "Start `hand runner run` on it, then its accounts show here."}, []string{checkAttic, moreAttic}, 0},
@@ -138,17 +142,24 @@ func TestAnAccountOfAMachineIsAddedAndRemovedByKeyboard(t *testing.T) {
 	typeIn(tt, "desk")
 	pickAttic(t, tt)
 	mustText(t, tt, "A short name such as work: a–z, 0–9 and -. Hand keeps the account in its own folder on attic, as accounts/claude-desk, and adds it to accounts.json there. A folder that is there already is used as it is.")
-	mustNotText(t, tt, "Add and sign in")
 	press(tt, ui.KeyTab)
 	press(tt, ui.KeyEnter)
 	tt.Frame()
+	tt.Frame()
+	mustText(t, tt, "Sign in to claude (desk) on attic")
+	mustFocus(t, tt, claudeScreen)
+	press(tt, ui.KeyF6)
+	tt.Frame()
+	step(t, tt, "Cancel sign-in")
+	tt.Frame()
+	wantSteps(t, f, desktop.SignInStep{Harness: "claude", Account: "desk", Machine: "attic"}, desktop.SignInStep{Verb: "/stop", ID: "made-up"})
 	add := desktop.LoginChange{Verb: "add", Harness: "claude", Account: "desk", Machine: "attic"}
 	wantLoginChanges(t, f, add)
-	mustText(t, tt, "account claude (desk) on attic", "made up receipt")
+	mustText(t, tt, "account claude (desk) on attic")
 	if slices.Contains(tt.Texts(), "More for claude (desk)") {
 		t.Error("the account shows under this computer")
 	}
-	mustFocus(t, tt, "Add account")
+	mustFocus(t, tt, "More for claude (desk) on attic")
 
 	step(t, tt, moreAttic, "Remove…")
 	mustFocus(t, tt, "Keep")
@@ -163,6 +174,32 @@ func TestAnAccountOfAMachineIsAddedAndRemovedByKeyboard(t *testing.T) {
 	mustText(t, tt, moreStudio)
 }
 
+func TestASignInOnAMachineNamesItAndReadsItsListAgain(t *testing.T) {
+	f := atticFixture(t)
+	f.li.far["attic"].Accounts[3] = desktop.Login{Harness: "codex", Name: "yard", State: "not signed in"}
+	app, tt := loginsPage(t, f)
+	tt.Frame()
+	step(t, tt, "Sign in to codex (yard) on attic")
+	tt.Frame()
+	mustText(t, tt, "Sign in to codex (yard) on attic", "This is Codex's own screen on attic. Type in it as in a terminal. A link opens with a click, and a code that it shows goes into the browser: mark it here and copy it.")
+	poll := pollLogins(app)
+	f.mu.Lock()
+	f.si.now.SignedIn = true
+	f.si.now.Revision++
+	f.li.far["attic"].Accounts[3].State = "ok"
+	f.mu.Unlock()
+	poll()
+	tt.Frame()
+	tt.Frame()
+	mustText(t, tt, "codex (yard) on attic is signed in. Answer what Codex still asks, or press Finish.")
+	wantChecks(t, f, 1)
+	step(t, tt, "Finish")
+	tt.Frame()
+	wantChecks(t, f, 2)
+	mustFocus(t, tt, "More for codex (yard) on attic")
+	mustNotText(t, tt, "Sign in to codex (yard) on attic")
+}
+
 func TestAChangeWithoutAnAnswerIsNotCalledRefusedAndTheListIsReadAgain(t *testing.T) {
 	const unknown = "attic did not answer, so the change may or may not have been made; check its accounts again"
 	for _, c := range []struct {
@@ -173,7 +210,7 @@ func TestAChangeWithoutAnAnswerIsNotCalledRefusedAndTheListIsReadAgain(t *testin
 			step(t, tt, "Add account")
 			typeIn(tt, "desk")
 			pickAttic(t, tt)
-			step(t, tt, "Add")
+			step(t, tt, "Add and sign in")
 		}},
 		{"remove", func(t *testing.T, tt *ui.Tester) { step(t, tt, moreAttic, "Remove…", "Remove") }},
 	} {
