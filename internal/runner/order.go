@@ -19,6 +19,9 @@ type StartOrder struct {
 	Origin  string `json:"origin"`
 	Brief   string `json:"brief"`
 	Account string `json:"account,omitempty"`
+
+	Continues          int64  `json:"continues,omitempty"`
+	ContinuesCreatedAt string `json:"continues_created_at,omitempty"`
 }
 
 type AttemptOrder struct {

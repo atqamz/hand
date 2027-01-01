@@ -453,8 +453,26 @@ func (c *runnerCache) launch(ctx context.Context, r *runner, st *state.Store, o 
 		return err
 	}
 	return r.withAttempts(func(ctx context.Context, st *state.Store, cl luvus.Client) error {
-		start, warning := defaultBase(ctx, g, r.env.Now)
-		a, err := r.launchWorker(ctx, st, cl, state.AttemptSpec{ID: o.Attempt, TaskID: o.Task, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Account: account,
+		var start, warning string
+		if o.Continues == 0 {
+			start, warning = defaultBase(ctx, g, r.env.Now)
+		} else {
+			prev, err := c.continued(ctx, st, o)
+			if err != nil {
+				return err
+			}
+			freeBranch(ctx, st, g, prev)
+			if warning, err = continuedBranch(ctx, g, prev.Branch); err != nil {
+				return err
+			}
+			if warning != "" {
+				text = "Note from Hand about this worktree: " + warning + "\n\n" + text
+				if err := harness.CheckPrompt(spec.Harness, text); err != nil {
+					return err
+				}
+			}
+		}
+		a, err := r.launchWorker(ctx, st, cl, state.AttemptSpec{ID: o.Attempt, TaskID: o.Task, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Account: account, Continues: o.Continues,
 			ArgvFor: func(worktree string) ([]string, error) { return harness.Argv(bin, spec, text, worktree, "") }}, g, start, exe, folder, 0, false)
 		if err != nil {
 			return err
@@ -475,6 +493,60 @@ func (c *runnerCache) launch(ctx context.Context, r *runner, st *state.Store, o 
 		r.fieldWarn(&d)
 		return r.print(&d)
 	})
+}
+
+func (c *runnerCache) continued(ctx context.Context, st *state.Store, o runnerpkg.StartOrder) (state.Attempt, error) {
+	ref := state.AttemptRef(o.Continues)
+	if o.Continues < 1 || o.Continues == o.Attempt || o.ContinuesCreatedAt == "" {
+		return state.Attempt{}, fmt.Errorf("%w: the start order does not say which attempt it continues", state.ErrInvalid)
+	}
+	prev, err := st.Attempt(ctx, o.Continues)
+	if errors.Is(err, state.ErrNotFound) {
+		return prev, fmt.Errorf("%w: this runner has no record of attempt %s, so it has no branch to continue; start a fresh attempt", state.ErrConflict, ref)
+	}
+	if err != nil {
+		return prev, err
+	}
+	started, err := st.ClaimedStart(ctx, o.Continues)
+	if err == nil && started != o.ContinuesCreatedAt {
+		err = fmt.Errorf("%w: this runner's %s is another attempt, from before the host's database was restored; start a fresh attempt", state.ErrConflict, ref)
+	}
+	return prev, err
+}
+
+func continuedBranch(ctx context.Context, g gitcfg.Repo, branch string) (warning string, err error) {
+	local, remote := "refs/heads/"+branch, "refs/remotes/origin/"+branch
+	_, missing := g.Git(ctx, "rev-parse", "--verify", "--quiet", local)
+	fctx, cancel := context.WithTimeout(ctx, fetchWait)
+	defer cancel()
+	pushed, err := g.Git(fctx, "ls-remote", "--heads", "origin", local)
+	if err == nil && strings.TrimSpace(pushed) != "" {
+		_, err = g.Git(fctx, "fetch", "origin", "+"+local+":"+remote)
+	}
+	switch {
+	case err != nil && missing != nil:
+		return "", fmt.Errorf("%w: branch %s is not on this runner, and origin did not give it (%s); start again when the runner can reach origin", state.ErrConflict, branch, strings.Join(strings.Fields(err.Error()), " "))
+	case err != nil:
+		return "origin did not answer, so branch " + branch + " is as this machine had it, and origin may hold newer commits. Run `git fetch origin` before you push.", nil
+	case strings.TrimSpace(pushed) == "" && missing != nil:
+		return "", fmt.Errorf("%w: branch %s is neither on this runner nor on origin; start a fresh attempt", state.ErrConflict, branch)
+	case strings.TrimSpace(pushed) == "":
+		return "", nil
+	case missing == nil:
+		counts, err := g.Git(ctx, "rev-list", "--left-right", "--count", local+"..."+remote)
+		if err != nil {
+			return "", err
+		}
+		here, there, _ := strings.Cut(strings.TrimSpace(counts), "\t")
+		if there == "0" {
+			return "", nil
+		}
+		if here != "0" {
+			return fmt.Sprintf("branch %s went apart: commits only on this machine: %s, commits only on origin: %s. This worktree has this machine's, and nothing was changed on either side. Bring the two together before you push, and do not force push over commits you have not read.", branch, here, there), nil
+		}
+	}
+	_, err = g.Git(ctx, "fetch", ".", remote+":"+local)
+	return "", err
 }
 
 func (r *runner) runnerAccount(ctx context.Context, harnessName, name string) (string, string, error) {

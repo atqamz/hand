@@ -670,7 +670,17 @@ A report for an attempt that is still `launching` is not rejected: the host firs
 
 ### Attempts on a runner
 
-`hand runner run` on the second machine dials the host of each fleet it joined, holds the order stream and sends batches. The host never dials it. `hand attempt start --runner NAME` on the host needs a runner that is `connected` and runs the host's build, and a project with an `origin` remote; it refuses a task with attached files, which a runner cannot read, and `--base`, `--continue`, `--mcp` and `--anyway`, which name things of the host. It records the attempt and its `attempt.start` order in one transaction, then waits up to 2 minutes for the answer. An order that is not answered in that time stays queued, and the runner runs it when it takes it, within the limit below.
+`hand runner run` on the second machine dials the host of each fleet it joined, holds the order stream and sends batches. The host never dials it. `hand attempt start --runner NAME` on the host needs a runner that is `connected` and runs the host's build, and a project with an `origin` remote; it refuses a task with attached files, which a runner cannot read, and `--base`, `--mcp` and `--anyway`, which name things of the host. It records the attempt and its `attempt.start` order in one transaction, then waits up to 2 minutes for the answer. An order that is not answered in that time stays queued, and the runner runs it when it takes it, within the limit below.
+
+`hand attempt start --continue aN` starts on the runner that ran `aN`, with or without `--runner` and its name, under the same rules as on the host: `aN` is an ended and cleaned attempt of the same task. Files that were attached to the task later are not added, as on the host. It is refused with the name of another runner, with `--runner` for an attempt that ran on the host, and when the runner of `aN` was removed. The order names `aN` and the `created_at` of the order that started it, and no branch: the runner takes the branch from its own record and refuses when it has none, or when its `aN` is another attempt from before the host's database was restored. When `aN` is itself a continue that failed, the order names the attempt it continued, because a start that the runner refused left no record there. The runner then asks `origin` for the branch (20 s at most) and moves its own branch only forward:
+
+| The branch | The worktree starts from |
+|---|---|
+| only on the runner, or ahead of `origin` | the runner's branch |
+| only on `origin`, or ahead there | the branch of `origin` |
+| with commits on each side that the other does not have | the runner's branch; both sides stay as they are, and a `warning` and a note before the brief say so |
+| on the runner, and `origin` does not answer | the runner's branch, with a `warning` and a note before the brief |
+| not on the runner, and not on `origin` or `origin` does not answer | nothing; the start is refused |
 
 The start applies no `worker` setting of the host's `routing.json` and no MCP default. It skips the usage-limit refusal and the block of scripts that earlier reports named. The usage limit of a runner's worker belongs to the runner's sign-in, so it neither refuses nor holds a start on the host.
 
@@ -680,7 +690,7 @@ An order waits at most 24 hours, judged when the runner reaches it, so a wait be
 
 | Order | Body | What the runner does |
 |---|---|---|
-| `attempt.start` | `attempt`, `task`, `project`, `title`, `goal`, `harness`, `model`, `effort`, `origin`, `brief`, `account` (a name, absent for `default`) | checks that it has a project of that name whose `origin` is the host's, then starts the worker in a worktree of that checkout with its own harness install, under the host's `tN` and `aN` |
+| `attempt.start` | `attempt`, `task`, `project`, `title`, `goal`, `harness`, `model`, `effort`, `origin`, `brief`, `account` (a name, absent for `default`); to continue an attempt also `continues` and `continues_created_at`, the `created_at` of that attempt's own start order | checks that it has a project of that name whose `origin` is the host's, then starts the worker in a worktree of that checkout with its own harness install, under the host's `tN` and `aN` |
 | `attempt.read` | `attempt`, `lines` | answers the worker's screen |
 | `attempt.send` | `attempt`, `text` | sends the text to the worker at its prompt |
 | `attempt.stop` | `attempt` | stops the worker |
