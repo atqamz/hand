@@ -416,7 +416,7 @@ func (a *App) spareSection(c *ui.Context, k kit.Colors, p palette, host bool) {
 		}
 		options := spareOptions(d)
 		if len(options) == 1 {
-			ui.Text(c, "Off. Hand knows no other claude account; name one in accounts.json first.").FontSize(kit.Body.Size)
+			ui.Text(c, "Off. Hand knows no other claude account; add one first.").FontSize(kit.Body.Size)
 			return
 		}
 		ui.Row(c).Children(func() {

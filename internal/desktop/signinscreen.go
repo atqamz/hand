@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/egoist/mygo/ui"
 
@@ -224,6 +225,9 @@ func linkScreen(rows [][]screenCell) []screenLink {
 				for lx < len(rows[ly]) && rows[ly][lx].r == ' ' {
 					lx++
 				}
+				if startsText(rows[ly][lx:]) {
+					break
+				}
 			}
 			link := strings.TrimRight(string(text), ".,;:!?)'")
 			if u, err := url.Parse(link); err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
@@ -236,6 +240,14 @@ func linkScreen(rows [][]screenCell) []screenLink {
 		}
 	}
 	return out
+}
+
+func startsText(row []screenCell) bool {
+	n := 0
+	for n < len(row) && unicode.IsLetter(row[n].r) {
+		n++
+	}
+	return n > 0 && n+1 < len(row) && row[n].r == ' ' && row[n+1].r != ' '
 }
 
 func startsAt(row []screenCell, head string) bool {
@@ -351,6 +363,7 @@ func (a *App) drawSignInScreen(c *ui.Context, p palette, g signInGrid, cursor *S
 			}
 		})
 	}
+	a.si.onLink = marked >= 0
 	return link, linked
 }
 

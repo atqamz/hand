@@ -41,6 +41,8 @@ const (
 	signInStop  = "/stop"
 	signInPath  = "/accounts/sign-in"
 	signInWait  = 45 * time.Second
+	signInOpens = 5 * time.Minute
+	signInKept  = time.Minute
 )
 
 func (s SignInStep) body() map[string]string {
@@ -104,6 +106,10 @@ func (s *SignIn) about() string {
 	return "This is " + program + "'s own screen. Type in it as in a terminal. A link opens with a click, and a code is pasted right here."
 }
 
+func (s *SignIn) ended() string {
+	return "Your keys no longer go to " + harnessName(s.Harness) + ". Tab moves on to the buttons."
+}
+
 type signInState struct {
 	can      bool
 	now      *SignIn
@@ -120,6 +126,8 @@ type signInState struct {
 	focus  bool
 	typing bool
 	leave  bool
+	toLink bool
+	onLink bool
 	reveal bool
 
 	press, mark [2]int
@@ -130,9 +138,30 @@ func (a *App) resetSignIn() { a.si = signInState{gen: a.si.gen + 1} }
 
 func (a *App) showSignIn(now *SignIn) {
 	a.si = signInState{can: a.si.can, gen: a.si.gen + 1, now: now, focus: true, reveal: true}
+	a.forgetSignIn()
 	if a.Post != nil {
 		a.watchSignIn()
 	}
+}
+
+func (a *App) forgetSignIn() {
+	if a.si.now.Running {
+		return
+	}
+	id := a.si.now.ID
+	forget := func() {
+		if now := a.si.now; now != nil && now.ID == id {
+			now.Screen, now.Cursor = "", nil
+			a.si.leave = a.si.leave || a.si.onLink
+		}
+	}
+	a.clock().After(signInKept, func() {
+		if a.Post != nil {
+			a.Post(forget)
+			return
+		}
+		forget()
+	})
 }
 
 func (a *App) closeSignIn() {
@@ -152,7 +181,7 @@ func (a *App) startSignIn(harness, account string) {
 	gen := a.si.gen
 	a.si.starting, a.si.err = key, ""
 	delete(a.li.failed, key)
-	a.offThreadFor(loginsWait, func(ctx context.Context) func() {
+	a.offThreadFor(signInOpens, func(ctx context.Context) func() {
 		got, err := read.SignInRun(ctx, fleet, SignInStep{Verb: signInStart, Harness: harness, Account: account})
 		return func() {
 			if a.si.gen != gen {
@@ -171,7 +200,7 @@ func (a *App) startSignIn(harness, account string) {
 			case a.Screen != AccountsScreen:
 				a.accountsNotice("The sign-in of "+who, key, why, true, fleet, fleetName)
 			case a.si.now != nil:
-				a.si.err, a.si.say, a.si.focus = why, why, true
+				a.si.err, a.si.say, a.si.leave = why, why, true
 			default:
 				a.li.failed = withEntry(a.li.failed, key, why)
 				a.acc.say = why
@@ -223,11 +252,18 @@ func (a *App) takeSignIn(got *SignIn) {
 		return
 	}
 	a.si.now = got
+	a.forgetSignIn()
 	if got.Cursor != nil && (was.Cursor == nil || was.Cursor.Line != got.Cursor.Line) {
 		a.si.reveal = true
 	}
+	if was.Running && !got.Running && (a.si.typing || a.si.onLink) {
+		a.si.focus, a.si.toLink = true, false
+	}
 	if got.SignedIn != was.SignedIn || got.Running != was.Running {
 		a.si.say = got.about()
+		if !got.Running && !got.SignedIn {
+			a.si.say += " " + got.ended()
+		}
 		a.loadLogins()
 	}
 }

@@ -35,6 +35,7 @@ type fixture struct {
 	loginLog       []desktop.LoginChange
 	loginErr       error
 	loginWarn      string
+	loginUnread    bool
 	gc             desktop.GC
 	gcErr          error
 	gcConflict     bool

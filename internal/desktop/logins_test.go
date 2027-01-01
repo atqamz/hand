@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -178,12 +179,13 @@ func TestALateListOfAnotherFleetIsDropped(t *testing.T) {
 }
 
 func TestALongNameHasATooltip(t *testing.T) {
-	for part, given := range map[string]func(*fixture){
-		"list":  func(f *fixture) { f.li.data.Accounts[1].Name = longLogin },
-		"share": func(f *fixture) { f.acc.data.Accounts[1].Name = longLogin },
+	for whole, given := range map[string]func(*fixture){
+		"claude (" + longLogin + ")": func(f *fixture) { f.li.data.Accounts[1].Name = longLogin },
+		"codex (" + longLogin + ")":  func(f *fixture) { f.acc.data.Accounts[1].Harness, f.acc.data.Accounts[1].Name = "codex", longLogin },
+		"Project " + longLogin:       func(f *fixture) { f.li.data.Projects = []string{longLogin} },
 	} {
-		t.Run(part, func(t *testing.T) {
-			f, whole := loginsFixture(t), "claude ("+longLogin+")"
+		t.Run(whole, func(t *testing.T) {
+			f := loginsFixture(t)
 			given(f)
 			_, tt := loginsPage(t, f)
 			shown := func() (n int) {
@@ -195,7 +197,10 @@ func TestALongNameHasATooltip(t *testing.T) {
 				return n
 			}
 			before := shown()
-			hoverTip(t, tt, whole)
+			at, _ := tt.Find(whole)
+			tt.Move(at.X+20, at.Y+16)
+			tt.Advance(time.Second)
+			tt.Frame()
 			if shown() <= before {
 				t.Errorf("no tooltip with the whole name in %q", tt.Texts())
 			}

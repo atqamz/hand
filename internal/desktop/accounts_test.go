@@ -265,7 +265,7 @@ func TestTheAccountsPageStates(t *testing.T) {
 			{"board away", func(f *fixture) { f.acc.readErr = errors.New("made up: no route to the board") }, []string{"The accounts could not be read", "Retry"}, []string{studioSave}},
 			{"one account", func(f *fixture) {
 				f.acc.data = desktop.Accounts{Own: "default", Accounts: []desktop.Account{{Harness: "claude", Name: "default"}}}
-			}, []string{"claude (default)", "Off. Hand knows no other claude account; name one in accounts.json first."}, []string{spareOff}},
+			}, []string{"claude (default)", "Off. Hand knows no other claude account; add one first."}, []string{spareOff}},
 			{"windows note", func(f *fixture) { f.acc.data.Note = "made up note" }, []string{"made up note"}, nil},
 		} {
 			t.Run(c.name, func(t *testing.T) {

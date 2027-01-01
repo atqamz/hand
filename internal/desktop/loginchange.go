@@ -86,10 +86,15 @@ func (a *App) runLogins(key string, ch LoginChange) {
 				a.loadLogins()
 			} else {
 				a.showReceipt(got.Receipt, got.Warn, "accounts:"+key)
-				a.takeLogins(got)
+				if len(got.Accounts) > 0 {
+					a.takeLogins(got)
+				}
 				a.loadLogins()
 			}
 			a.loadAccounts()
+			if ch.Verb == loginAdd && a.si.can {
+				a.startSignIn(ch.Harness, ch.Account)
+			}
 		}
 	})
 }
@@ -181,12 +186,15 @@ func (a *App) loginForm(c *ui.Context, k kit.Colors, p palette) {
 		ui.Text(c, "A short name such as work: a–z, 0–9 and -. Hand keeps the account in ~/."+a.li.harness+"-"+cmp.Or(shownText(name), "NAME")+
 			" and adds it to accounts.json. A folder that is there already is used as it is.").FontSize(kit.Meta.Size).TextColor(p.neutral)
 		ui.Row(c).Gap(kit.Space8).Children(func() {
-			text := "Add"
+			text, width := "Add", float32(80)
+			if a.si.can {
+				text, width = "Add and sign in", 132
+			}
 			if a.loginRun().key == loginName {
 				text = "Adding…"
 			}
 			off := busy || name == ""
-			if (kit.PrimaryButton(c, k, "login-save", text, 80, off) || submit) && !off {
+			if (kit.PrimaryButton(c, k, "login-save", text, width, off) || submit) && !off {
 				a.runLogins(loginName, LoginChange{Verb: loginAdd, Harness: a.li.harness, Account: name})
 			}
 			if kit.Button(c, k, "login-cancel", "Cancel", 80, busy) {
