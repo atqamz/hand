@@ -17,7 +17,8 @@ func TestTheBranchOfAContinuedAttemptOnlyMovesForward(t *testing.T) {
 	for _, c := range []struct {
 		name          string
 		local, remote string
-		gone          bool
+		gone, held    bool
+		fetch         string
 		want          string
 		warning, err  string
 	}{
@@ -25,7 +26,9 @@ func TestTheBranchOfAContinuedAttemptOnlyMovesForward(t *testing.T) {
 		{name: "only on origin", remote: "one", want: "one"},
 		{name: "the same", local: "one", remote: "one", want: "one"},
 		{name: "ahead of origin", local: "two", remote: "one", want: "two"},
+		{name: "ahead of origin, with a fetch setting that writes branches", local: "two", remote: "one", fetch: "+refs/heads/*:refs/heads/*", want: "two"},
 		{name: "behind origin", local: "one", remote: "two", want: "two"},
+		{name: "behind origin and checked out", local: "one", remote: "two", held: true, want: "one", err: "switch that folder to another branch"},
 		{name: "apart from origin", local: "two", remote: "other", want: "two", warning: "commits only on this machine: 1, commits only on origin: 1"},
 		{name: "origin does not answer", local: "one", remote: "two", gone: true, want: "one", warning: "origin did not answer"},
 		{name: "only on an origin that does not answer", remote: "one", gone: true, err: "origin did not give it"},
@@ -61,6 +64,12 @@ func TestTheBranchOfAContinuedAttemptOnlyMovesForward(t *testing.T) {
 			if c.local != "" {
 				git("-C", repo, "branch", "--no-track", branch, c.local)
 			}
+			if c.fetch != "" {
+				git("-C", repo, "config", "remote.origin.fetch", c.fetch)
+			}
+			if c.held {
+				git("-C", repo, "worktree", "add", "-q", filepath.Join(root, "held"), branch)
+			}
 			if c.gone {
 				if err := os.Rename(origin, origin+".away"); err != nil {
 					t.Fatal(err)
@@ -79,10 +88,11 @@ func TestTheBranchOfAContinuedAttemptOnlyMovesForward(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), c.err) {
 					t.Fatalf("err = %v, want %q", err, c.err)
 				}
-				return
-			}
-			if err != nil || !strings.Contains(warning, c.warning) || (warning == "") != (c.warning == "") {
+			} else if err != nil || !strings.Contains(warning, c.warning) || (warning == "") != (c.warning == "") {
 				t.Fatalf("warning = %q, %v, want %q", warning, err, c.warning)
+			}
+			if c.want == "" {
+				return
 			}
 			if got, want := git("-C", repo, "rev-parse", "refs/heads/"+branch), git("-C", repo, "rev-parse", c.want+"^{commit}"); got != want {
 				t.Fatalf("the branch is at %s, want %s", got, c.want)

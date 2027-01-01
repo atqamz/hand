@@ -498,7 +498,7 @@ func (c *runnerCache) launch(ctx context.Context, r *runner, st *state.Store, o 
 func (c *runnerCache) continued(ctx context.Context, st *state.Store, o runnerpkg.StartOrder) (state.Attempt, error) {
 	ref := state.AttemptRef(o.Continues)
 	if o.Continues < 1 || o.Continues == o.Attempt || o.ContinuesCreatedAt == "" {
-		return state.Attempt{}, fmt.Errorf("%w: the start order does not say which attempt it continues", state.ErrInvalid)
+		return state.Attempt{}, fmt.Errorf("%w: the start order does not say which attempt it continues; start a fresh attempt", state.ErrInvalid)
 	}
 	prev, err := st.Attempt(ctx, o.Continues)
 	if errors.Is(err, state.ErrNotFound) {
@@ -521,7 +521,7 @@ func continuedBranch(ctx context.Context, g gitcfg.Repo, branch string) (warning
 	defer cancel()
 	pushed, err := g.Git(fctx, "ls-remote", "--heads", "origin", local)
 	if err == nil && strings.TrimSpace(pushed) != "" {
-		_, err = g.Git(fctx, "fetch", "origin", "+"+local+":"+remote)
+		_, err = g.Git(fctx, "fetch", "--refmap=", "origin", "+"+local+":"+remote)
 	}
 	switch {
 	case err != nil && missing != nil:
@@ -545,8 +545,10 @@ func continuedBranch(ctx context.Context, g gitcfg.Repo, branch string) (warning
 			return fmt.Sprintf("branch %s went apart: commits only on this machine: %s, commits only on origin: %s. This worktree has this machine's, and nothing was changed on either side. Bring the two together before you push, and do not force push over commits you have not read.", branch, here, there), nil
 		}
 	}
-	_, err = g.Git(ctx, "fetch", ".", remote+":"+local)
-	return "", err
+	if _, err = g.Git(ctx, "fetch", ".", remote+":"+local); err != nil {
+		return "", fmt.Errorf("%w: branch %s could not be moved forward to origin's (%s); if a folder on this runner has it checked out, switch that folder to another branch, then start again", state.ErrConflict, branch, strings.Join(strings.Fields(err.Error()), " "))
+	}
+	return "", nil
 }
 
 func (r *runner) runnerAccount(ctx context.Context, harnessName, name string) (string, string, error) {
