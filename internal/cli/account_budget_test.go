@@ -3,6 +3,7 @@ package cli_test
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,12 +15,17 @@ import (
 	"time"
 
 	"github.com/atqamz/hand/internal/fakebin"
+	"github.com/atqamz/hand/internal/fsx"
 	"github.com/atqamz/hand/internal/state"
 )
 
 func writeBudget(t *testing.T, h *harness, text string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(h.vars["SECONDHAND_HOME"], "budget.json"), []byte(text), 0o600); err != nil {
+	err := fsx.WriteFile(filepath.Join(h.vars["SECONDHAND_HOME"], "budget.json"), 0o600, func(w io.Writer) error {
+		_, err := io.WriteString(w, text)
+		return err
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 }
