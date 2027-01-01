@@ -155,13 +155,37 @@ func TestAnAccountIsRemovedOnlyAfterTheQuestion(t *testing.T) {
 		poll := pollLogins(app)
 		removeStudio(t, tt)
 		all := f.li.data.Accounts
-		for _, listed := range [][]desktop.Login{slices.Delete(slices.Clone(all), 2, 3), all} {
+		unlisted := slices.Clone(all)
+		unlisted[2].Unlisted = true
+		for _, listed := range [][]desktop.Login{unlisted, all} {
 			f.li.data.Accounts = listed
 			poll()
 			tt.Frame()
 			mustNotText(t, tt, askStudio)
 		}
 		mustFocus(t, tt, "Add account")
+	})
+	t.Run("no answer", func(t *testing.T) {
+		f := loginsFixture(t)
+		_, tt := loginsPage(t, f)
+		removeStudio(t, tt)
+		f.loginErr = errors.New("made up: the connection closed")
+		step(t, tt, "Remove")
+		tt.Frame()
+		lost := "made up: the connection closed. Check Accounts for what is set now."
+		if said := slices.DeleteFunc(tt.Texts(), func(s string) bool { return s != lost }); len(said) != 1 {
+			t.Errorf("says %d times that there was no answer in %q", len(said), tt.Texts())
+		}
+		mustText(t, tt, askStudio)
+		f.loginErr = nil
+		step(t, tt, "Keep", fleetCodex)
+		mustText(t, tt, lost)
+		press(tt, ui.KeyHome)
+		press(tt, ui.KeyEnter)
+		tt.Frame()
+		tt.Frame()
+		mustText(t, tt, "made up receipt")
+		mustNotText(t, tt, lost)
 	})
 	t.Run("gone without an answer", func(t *testing.T) {
 		f := loginsFixture(t)
@@ -308,6 +332,29 @@ func TestAnotherFleetAndBackDuringARemoval(t *testing.T) {
 			wantLoginChanges(t, f, remove)
 		}
 	}
+}
+
+func TestAnotherFleetAndBackDuringAnAddition(t *testing.T) {
+	f := loginsFixture(t)
+	app, tt := loginsPage(t, f)
+	step(t, tt, "Add account")
+	typeIn(tt, "desk")
+	posted := postLater(app)
+	press(tt, ui.KeyEnter)
+	answered := waitPost(t, posted)
+	app.Post = nil
+	app.SelectFleet(secondID)
+	app.Show(desktop.AccountsScreen)
+	tt.Frame()
+	mustNotText(t, tt, "Adding…")
+	app.SelectFleet(fleetID)
+	app.Show(desktop.AccountsScreen)
+	tt.Frame()
+	mustText(t, tt, nameOfLogin, "desk", "Adding…")
+	answered()
+	tt.Frame()
+	mustNotText(t, tt, nameOfLogin)
+	wantLoginChanges(t, f, desktop.LoginChange{Verb: "add", Harness: "claude", Account: "desk"})
 }
 
 func TestALateAnswerToAChangeOfAnotherFleetIsDropped(t *testing.T) {

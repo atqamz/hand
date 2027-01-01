@@ -420,6 +420,12 @@ func TestASignInStartsFromTheAccountsPage(t *testing.T) {
 		{"the menu of an account that looks signed in", nil, func(t *testing.T, _ *desktop.App, tt *ui.Tester) {
 			step(t, tt, "More for codex (work)", "Sign in again")
 		}, []desktop.SignInStep{work}, "Sign in to codex (work)", "Codex's sign-in screen", listOfLogins},
+		{"a new account", nil, func(t *testing.T, _ *desktop.App, tt *ui.Tester) {
+			step(t, tt, "Add account")
+			tt.Frame()
+			typeIn(tt, "desk")
+			step(t, tt, "Add and sign in")
+		}, []desktop.SignInStep{{Harness: "claude", Account: "desk"}}, "Sign in to claude (desk)", claudeScreen, listOfLogins},
 		{"refused", madeUpRefusal, func(t *testing.T, _ *desktop.App, tt *ui.Tester) { step(t, tt, signInStudio) },
 			[]desktop.SignInStep{studio}, refusedRow, signInStudio, claudeScreen},
 		{"refused after the person left the page", madeUpRefusal, func(t *testing.T, app *desktop.App, tt *ui.Tester) {
