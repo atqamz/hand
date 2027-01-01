@@ -62,7 +62,7 @@ func (a *App) loadLogins() {
 	gen := a.li.gen
 	a.li.busy = true
 	a.offThreadFor(loginsWait, func(ctx context.Context) func() {
-		manage, err := loginsFeature(ctx, read, fleet)
+		features, err := loginsFeatures(ctx, read, fleet)
 		var got Logins
 		if err == nil {
 			got, err = read.Logins(ctx, fleet)
@@ -76,7 +76,9 @@ func (a *App) loadLogins() {
 				a.li.err = skillsFriendly(err)
 				return
 			}
-			a.li.manage = manage
+			if features != nil {
+				a.li.manage = slices.Contains(features, "accounts_manage")
+			}
 			a.takeLogins(got)
 		}
 	})

@@ -56,12 +56,15 @@ var (
 	errLoginsPaired = errors.New("a paired Companion cannot see or change the accounts of this computer; use the Hand window on the host")
 )
 
-func loginsFeature(ctx context.Context, read ReadModel, fleet string) (manage bool, err error) {
+func loginsFeatures(ctx context.Context, read ReadModel, fleet string) ([]string, error) {
 	fs, err := read.Features(ctx, fleet)
-	if err == nil && !slices.Contains(fs, "account_logins") {
-		return false, errNoLogins
+	if err != nil {
+		return nil, nil
 	}
-	return slices.Contains(fs, "accounts_manage"), nil
+	if !slices.Contains(fs, "account_logins") {
+		return nil, errNoLogins
+	}
+	return fs, nil
 }
 
 func (c *HTTPClient) Logins(ctx context.Context, fleet string) (Logins, error) {
