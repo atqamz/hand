@@ -169,6 +169,12 @@ func Append(home, dir, sum string, size, offset int64, from io.Reader) (have int
 	if !info.Mode().IsRegular() {
 		return 0, refuse("its partial file is not a regular file")
 	}
+	if n, err := fsx.FileLinks(f); err != nil {
+		return 0, err
+	} else if n > 1 {
+		f.Close()
+		return 0, errors.Join(refuse("its partial file has a second hard link"), root.Remove(partName(sum)))
+	}
 	if have = info.Size(); have > size {
 		have = 0
 		if err := f.Truncate(0); err != nil {

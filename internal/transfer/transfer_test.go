@@ -201,6 +201,18 @@ func TestAPlantedLinkDoesNotMoveAnArrivingFile(t *testing.T) {
 	if _, err := Append(home, "reports/t2", sum, 4, 0, strings.NewReader(text)); err == nil {
 		t.Error("a partial file that is a link out of the home was used")
 	}
+	if err := os.MkdirAll(filepath.Join(home, "reports", "t3"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(victim, filepath.Join(home, "reports", "t3", partName(sum))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Append(home, "reports/t3", sum, 20, 9, strings.NewReader(text)); !errors.Is(err, ErrRefused) {
+		t.Errorf("a partial file with a second hard link = %v, want it refused", err)
+	}
+	if have, err := Append(home, "reports/t3", sum, 4, 0, strings.NewReader(text)); err != nil || have != 4 {
+		t.Errorf("after the refusal: %d bytes, %v; want the file to start again", have, err)
+	}
 	if got, _ := os.ReadFile(victim); string(got) != "untouched" {
 		t.Errorf("the file outside is now %q", got)
 	}
