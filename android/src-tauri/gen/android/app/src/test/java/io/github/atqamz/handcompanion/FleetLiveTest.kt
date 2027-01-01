@@ -172,6 +172,14 @@ class FleetLiveTest {
   }
 
   @Test
+  fun theMachinesOfAStatusReachTheState() = runBlocking {
+    val model = model(LiveBoard())
+    val machines = """"machines":[{"name":"attic","state":"unreachable","working":2,"open_orders":1,"last_seen":"2026-11-09T11:02:00Z","needs_update":true}]"""
+    model.reduce(LiveEvent(FLEET, "status", statusData().dropLast(1) + ",$machines}"))
+    assertEquals(listOf(Machine("attic", "unreachable", 2, 1, "2026-11-09T11:02:00Z", true)), model.state.value.machines)
+  }
+
+  @Test
   fun aHelloNamesTheFleet() = runBlocking {
     val model = model(LiveBoard())
     model.reduce(

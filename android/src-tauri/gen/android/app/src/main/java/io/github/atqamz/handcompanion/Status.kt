@@ -87,7 +87,20 @@ data class TaskRow(
   val state: String,
   val status: String = "",
   val parent: String = "",
-  val waits: TaskWaits? = null
+  val waits: TaskWaits? = null,
+  val attempt: RowAttempt? = null
+)
+
+@Serializable data class RowAttempt(val status: String = "", val machine: String = "")
+
+@Serializable
+data class Machine(
+  val name: String,
+  val state: String,
+  val working: Int = 0,
+  @SerialName("open_orders") val openOrders: Int = 0,
+  @SerialName("last_seen") val lastSeen: String = "",
+  @SerialName("needs_update") val needsUpdate: Boolean = false
 )
 
 @Serializable data class TaskGroup(val name: String, val count: Int, val tasks: List<TaskRow>)
@@ -113,7 +126,8 @@ data class Status(
   val tasks: TaskCounts,
   val projects: Int,
   val limits: List<Limit> = emptyList(),
-  val shares: List<Share> = emptyList()
+  val shares: List<Share> = emptyList(),
+  val machines: List<Machine> = emptyList()
 )
 
 @Serializable
