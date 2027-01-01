@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/atqamz/hand/internal/sidecar"
 	"github.com/atqamz/hand/internal/state"
+	"github.com/atqamz/hand/internal/transfer"
 )
 
 const (
@@ -117,6 +119,13 @@ type APIRunnerBatch struct {
 	Kept     int64               `json:"kept"`
 	Applied  int                 `json:"applied"`
 	Rejected []APIRunnerRejected `json:"rejected"`
+}
+
+type APIRunnerFile struct {
+	State   string `json:"state"`
+	Have    int64  `json:"have"`
+	Why     string `json:"why,omitempty"`
+	Damaged bool   `json:"damaged,omitempty"`
 }
 
 type apiRunnerBatchBody struct {
@@ -612,6 +621,77 @@ func (b *Board) apiRunnerResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b.apiOK(w, f, "", APIRunnerResult{Order: state.OrderRef(o.ID), Recorded: first, Result: json.RawMessage(o.Answer)})
+}
+
+var goneFiles = map[string]string{
+	"missing": "the runner no longer has the copy that it kept of the file",
+	"damaged": "its copy arrived damaged twice",
+}
+
+func (b *Board) apiRunnerFile(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	rs := runnerOf(ctx)
+	q := r.URL.Query()
+	attempt, aerr := strconv.ParseInt(strings.TrimPrefix(q.Get("attempt"), "a"), 10, 64)
+	offset, oerr := strconv.ParseInt(q.Get("offset"), 10, 64)
+	sum, gone := q.Get("sha256"), q.Get("gone")
+	if aerr != nil || oerr != nil || offset < 0 || gone != "" && goneFiles[gone] == "" {
+		b.apiFail(w, http.StatusBadRequest, "bad_request", "name the attempt, the sha256 and the offset of the piece")
+		return
+	}
+	piece, err := io.ReadAll(io.LimitReader(r.Body, transfer.Piece+1))
+	if err != nil || len(piece) > transfer.Piece {
+		b.apiFail(w, http.StatusRequestEntityTooLarge, "too_large", "a piece of a file is at most 256 KiB")
+		return
+	}
+	f, err := b.st.Fleet(ctx)
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	b.filesMu.Lock()
+	defer b.filesMu.Unlock()
+	file, err := b.st.RunnerFile(ctx, rs.Runner.ID, attempt, sum)
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	out := APIRunnerFile{State: file.State, Why: file.Why}
+	if file.State != state.FileWaiting {
+		b.apiOK(w, f, "", out)
+		return
+	}
+	dir, name := path.Split(file.Place)
+	why := goneFiles[gone]
+	if why != "" {
+		err = transfer.Drop(b.o.Home, dir, sum)
+	} else if out.Have, err = transfer.Append(b.o.Home, dir, sum, file.Size, offset, bytes.NewReader(piece)); err == nil && out.Have == file.Size {
+		err = transfer.Finish(b.o.Home, dir, name, sum, file.Size)
+		switch {
+		case errors.Is(err, transfer.ErrDamaged):
+			b.apiOK(w, f, "", APIRunnerFile{State: file.State, Damaged: true})
+			return
+		case errors.Is(err, transfer.ErrExists):
+			why, err = "another file already lies in its place on the host", nil
+		}
+	}
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	if why == "" && out.Have < file.Size {
+		b.apiOK(w, f, "", out)
+		return
+	}
+	if _, err := b.st.SettleFile(ctx, attempt, sum, why); err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	out.State, out.Why = state.FileArrived, why
+	if why != "" {
+		out.State = state.FileLeftOut
+	}
+	b.apiOK(w, f, "", out)
 }
 
 func (b *Board) apiRunnerBatch(w http.ResponseWriter, r *http.Request) {

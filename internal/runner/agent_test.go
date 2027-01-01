@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -25,6 +26,11 @@ type orderWork struct {
 func (*orderWork) Items(context.Context) ([]state.RunnerItem, error) { return nil, nil }
 func (*orderWork) Trim(context.Context, int64) error                 { return nil }
 func (*orderWork) Rebase(context.Context, int64) error               { return nil }
+func (*orderWork) Files(context.Context) ([]state.ReportFile, error) { return nil, nil }
+func (*orderWork) OpenFile(state.ReportFile) (*os.File, error)       { return nil, os.ErrNotExist }
+func (*orderWork) SettleFile(context.Context, state.ReportFile, string) error {
+	return nil
+}
 
 func (w *orderWork) Order(ctx context.Context, o OrderGiven) ([]byte, error) {
 	if w.first != nil && len(w.ages) == 0 {

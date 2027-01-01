@@ -188,6 +188,18 @@ func cmdAttemptClean(r *runner, args []string) error {
 				}
 			}
 		}
+		if cached, err := st.Cached(ctx); err != nil {
+			return err
+		} else if cached {
+			if err := r.sweepKept(ctx, st, id); err != nil {
+				d.Field("warn", "a copy of a file for the host could not be removed: "+err.Error())
+			}
+			waiting, err := st.WaitingFiles(ctx, id)
+			if err != nil {
+				return err
+			}
+			waitingRows(&d, "files_on_their_way", waiting)
+		}
 		if a.Branch != "" {
 			d.Help("Branch " + a.Branch + " is kept; delete it with `git -C " + project.Repo + " branch -D " + a.Branch + "` once merged")
 		}

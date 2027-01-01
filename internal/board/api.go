@@ -79,6 +79,7 @@ var apiRoutes = []apiRoute{
 	{http.MethodPost, "/pair", nil},
 	{http.MethodPost, "/runner/pair", nil},
 	{http.MethodPost, "/runner/batch", func(b *Board) http.HandlerFunc { return b.apiRunnerBatch }},
+	{http.MethodPost, "/runner/file", func(b *Board) http.HandlerFunc { return b.apiRunnerFile }},
 	{http.MethodPost, "/runner/orders/{id}/result", func(b *Board) http.HandlerFunc { return b.apiRunnerResult }},
 	{http.MethodPost, "/runners/link", func(b *Board) http.HandlerFunc { return b.apiRunnersLink }},
 	{http.MethodPost, "/inbox", func(b *Board) http.HandlerFunc { return b.apiInboxUpload }},

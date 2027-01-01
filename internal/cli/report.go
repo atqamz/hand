@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -209,11 +210,11 @@ func cmdReportAdd(r *runner, args []string) error {
 		return err
 	}
 	defer st.Close()
+	a, err := st.Attempt(ctx, id)
+	if err != nil {
+		return err
+	}
 	if top != "" {
-		a, err := st.Attempt(ctx, id)
-		if err != nil {
-			return err
-		}
 		if real, err := filepath.EvalSymlinks(a.Worktree); err != nil || real != top {
 			return fmt.Errorf("%w: %s is not the worktree of attempt %s", state.ErrConflict, top, state.AttemptRef(id))
 		}
@@ -229,14 +230,18 @@ func cmdReportAdd(r *runner, args []string) error {
 			return err
 		}
 	}
+	files, err := r.keepNamedFiles(ctx, st, a, body)
+	if err != nil {
+		return err
+	}
 	var rep state.Report
 	switch {
 	case target != 0 && why == "" && untilAt.IsZero():
-		rep, err = st.AddReportHanded(ctx, id, *status, body, *next)
+		rep, err = st.AddReportHanded(ctx, id, *status, body, *next, files...)
 	case note != "":
-		rep, err = st.AddReportNoted(ctx, id, *status, body, *next, note)
+		rep, err = st.AddReportNoted(ctx, id, *status, body, *next, note, files...)
 	default:
-		rep, err = st.AddReportNext(ctx, id, *status, body, *next, untilAt)
+		rep, err = st.AddReportNext(ctx, id, *status, body, *next, untilAt, files...)
 	}
 	if err != nil {
 		return err
@@ -255,6 +260,8 @@ func cmdReportAdd(r *runner, args []string) error {
 	default:
 		d.Field("direct", "no: "+why+"; the supervisor is woken")
 	}
+	namedFileRows(&d, files)
+	r.fieldWarn(&d)
 	return r.print(&d)
 }
 
@@ -332,6 +339,11 @@ func cmdReportShow(r *runner, args []string) error {
 		body = elide(body, reportShowBytes, r.env.command()+" report show --full "+state.ReportRef(rep.ID))
 	}
 	d.Field("body", body)
+	files, err := st.ReportFiles(context.Background(), id)
+	if err != nil {
+		return err
+	}
+	waitingRows(&d, "files_on_their_way", slices.DeleteFunc(files, func(f state.ReportFile) bool { return f.State != state.FileWaiting }))
 	if rep.AckedAt == "" {
 		d.Help("Acknowledge it once read: `hand report ack " + state.ReportRef(rep.ID) + "`")
 	}

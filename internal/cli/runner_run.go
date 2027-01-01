@@ -448,7 +448,10 @@ func (c *runnerCache) launch(ctx context.Context, r *runner, st *state.Store, o 
 	if err != nil {
 		return err
 	}
-	text := o.Brief + ReportFooter(exe)
+	if err := makeFileFolders(c.home, o.Task); err != nil {
+		return err
+	}
+	text := o.Brief + filesNote(c.home, o.Task) + ReportFooter(exe)
 	if err := harness.CheckPrompt(spec.Harness, text); err != nil {
 		return err
 	}
@@ -745,7 +748,7 @@ func cmdRunnerStatus(r *runner, args []string) error {
 		if err != nil {
 			return err
 		}
-		var since, queued, broken string
+		var since, queued, unsent, broken string
 		if !link.Since.IsZero() {
 			since = link.Since.UTC().Format(time.RFC3339)
 		}
@@ -780,16 +783,18 @@ func cmdRunnerStatus(r *runner, args []string) error {
 					return err
 				}
 				queued = strconv.Itoa(len(items))
-				return nil
+				files, err := st.WaitingFiles(ctx, 0)
+				unsent = strconv.Itoa(len(files))
+				return err
 			})
 		}
 		if err := read(); err != nil {
 			broken = printable(err.Error())
 		}
-		fleets = append(fleets, []string{j.grant.Fleet, j.grant.FleetName, j.grant.Name, j.grant.Host, strconv.FormatBool(serving), queued, link.Link, since, broken})
+		fleets = append(fleets, []string{j.grant.Fleet, j.grant.FleetName, j.grant.Name, j.grant.Host, strconv.FormatBool(serving), queued, unsent, link.Link, since, broken})
 	}
 	var d toon.Doc
-	d.Rows("fleets", []string{"fleet", "fleet_name", "runner", "host", "serving", "queued", "link", "since", "error"}, fleets)
+	d.Rows("fleets", []string{"fleet", "fleet_name", "runner", "host", "serving", "queued", "files", "link", "since", "error"}, fleets)
 	d.Rows("projects", []string{"fleet", "name", "repo"}, projects)
 	d.Rows("attempts", []string{"fleet", "attempt", "status", "harness"}, attempts)
 	if len(projects) == 0 && !slices.ContainsFunc(fleets, func(f []string) bool { return f[len(f)-1] != "" }) {

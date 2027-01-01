@@ -415,6 +415,10 @@ var (
 )
 
 func ReportDeliverablePaths(body string) []string {
+	return slices.DeleteFunc(pathTokens(body), func(tok string) bool { return !namesDeliverableDir(tok) })
+}
+
+func pathTokens(body string) []string {
 	var out []string
 	for _, loc := range absolutePathRun.FindAllStringIndex(body, -1) {
 		if loc[0] > 0 && !pathStartsHere(body[:loc[0]]) {
@@ -424,7 +428,7 @@ func ReportDeliverablePaths(body string) []string {
 		if !ok {
 			continue
 		}
-		if absolutePath.MatchString(tok) && namesDeliverableDir(tok) && !slices.Contains(out, tok) {
+		if absolutePath.MatchString(tok) && !slices.Contains(out, tok) {
 			out = append(out, tok)
 		}
 	}
@@ -456,7 +460,7 @@ func pathStartsHere(before string) bool {
 	case unicode.IsSpace(r), strings.ContainsRune("\"'`([{<*_|!?=>", r):
 		return true
 	case r == ':':
-		return strings.HasSuffix(strings.ToLower(before), "delivered:")
+		return strings.HasSuffix(strings.ToLower(before[max(0, len(before)-len("delivered:")):]), "delivered:")
 	}
 	return false
 }

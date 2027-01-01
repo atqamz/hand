@@ -91,6 +91,10 @@ func (s *Store) collect(tx *sql.Tx) error {
 			items = append(items, RunnerItem{Kind: "running", Attempt: c.ID, StartCreatedAt: c.start})
 		}
 	}
+	files, err := itemFiles(tx, report)
+	if err != nil {
+		return err
+	}
 	rows, err = tx.Query(`SELECT r.id, r.attempt_id, r.status, r.body, r.next, r.until_at, COALESCE(o.created_at, '')
 			FROM report r LEFT JOIN start_order o ON o.attempt = r.attempt_id WHERE r.id > ? AND r.attempt_id IS NOT NULL ORDER BY r.id`, report)
 	if err != nil {
@@ -102,6 +106,7 @@ func (s *Store) collect(tx *sql.Tx) error {
 			rows.Close()
 			return err
 		}
+		it.Files = files[report]
 		items = append(items, it)
 	}
 	if err := rows.Close(); err != nil {

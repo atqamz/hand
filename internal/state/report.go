@@ -126,31 +126,34 @@ func (s *Store) AddReport(ctx context.Context, attemptID int64, status, body str
 	return s.AddReportNext(ctx, attemptID, status, body, "", time.Time{})
 }
 
-func (s *Store) AddReportNext(ctx context.Context, attemptID int64, status, body, next string, until time.Time) (Report, error) {
+func (s *Store) AddReportNext(ctx context.Context, attemptID int64, status, body, next string, until time.Time, files ...ReportFile) (Report, error) {
 	var r Report
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		var err error
 		r, err = s.addReportTx(tx, attemptID, status, body, next, until, false, "")
+		r, err = s.addReportFiles(tx, r, err, files)
 		return err
 	})
 	return r, err
 }
 
-func (s *Store) AddReportHanded(ctx context.Context, attemptID int64, status, body, next string) (Report, error) {
+func (s *Store) AddReportHanded(ctx context.Context, attemptID int64, status, body, next string, files ...ReportFile) (Report, error) {
 	var r Report
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		var err error
 		r, err = s.addReportTx(tx, attemptID, status, body, next, time.Time{}, true, "")
+		r, err = s.addReportFiles(tx, r, err, files)
 		return err
 	})
 	return r, err
 }
 
-func (s *Store) AddReportNoted(ctx context.Context, attemptID int64, status, body, next, note string) (Report, error) {
+func (s *Store) AddReportNoted(ctx context.Context, attemptID int64, status, body, next, note string, files ...ReportFile) (Report, error) {
 	var r Report
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		var err error
 		r, err = s.addReportTx(tx, attemptID, status, body, next, time.Time{}, false, ", "+note)
+		r, err = s.addReportFiles(tx, r, err, files)
 		return err
 	})
 	return r, err
