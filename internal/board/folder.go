@@ -87,7 +87,7 @@ func (b *Board) members(root, real string, f *os.File, rel string, page int) (ou
 		switch {
 		case it.link:
 			m.kind, m.link = "LINK", true
-			_, _, fi, err := Resolve(b.o.Home, rel+"/"+it.name)
+			_, _, fi, err := Resolve(b.o.Home, b.o.Root, rel+"/"+it.name)
 			if err != nil {
 				m.refused = whyRefused(err)
 				out = append(out, m)
@@ -118,7 +118,7 @@ func (b *Board) members(root, real string, f *os.File, rel string, page int) (ou
 
 func (b *Board) neighbours(rel string, images bool) (prev, next string, page int) {
 	dir, name := path.Split(rel)
-	root, real, fi, err := Resolve(b.o.Home, path.Clean(dir))
+	root, real, fi, err := Resolve(b.o.Home, b.o.Root, path.Clean(dir))
 	if err != nil || !fi.IsDir() {
 		return "", "", 1
 	}
@@ -138,7 +138,7 @@ func (b *Board) neighbours(rel string, images bool) (prev, next string, page int
 			if it.dir || images && !imageLike.MatchString(it.name) {
 				continue
 			}
-			if _, _, fi, err := Resolve(b.o.Home, dir+it.name); err != nil || fi.IsDir() {
+			if _, _, fi, err := Resolve(b.o.Home, b.o.Root, dir+it.name); err != nil || fi.IsDir() {
 				continue
 			}
 			return it.name

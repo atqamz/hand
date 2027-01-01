@@ -22,12 +22,12 @@ func TestAPathSwappedAfterTheCheckIsNotOpened(t *testing.T) {
 	}
 	read := func(rel string, swap func()) (string, error) {
 		t.Helper()
-		root, real, _, err := Resolve(home, rel)
+		root, real, _, err := Resolve(home, "", rel)
 		if err != nil {
 			t.Fatal(err)
 		}
 		swap()
-		f, _, err := openSame(home, rel, root, real)
+		f, _, err := openSame(home, "", rel, root, real)
 		if err != nil {
 			return "", err
 		}
@@ -73,7 +73,7 @@ func TestAFileLinkedAfterTheCheckIsNotOpened(t *testing.T) {
 	if err := os.WriteFile(p, []byte("report"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	root, real, _, err := Resolve(home, "reports/x.md")
+	root, real, _, err := Resolve(home, "", "reports/x.md")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestAFileLinkedAfterTheCheckIsNotOpened(t *testing.T) {
 		}
 		t.Skipf("no hard links here: %v", err)
 	}
-	if f, _, err := openSame(home, "reports/x.md", root, real); !errors.Is(err, errLinked) {
+	if f, _, err := openSame(home, "", "reports/x.md", root, real); !errors.Is(err, errLinked) {
 		if f != nil {
 			f.Close()
 		}

@@ -42,7 +42,7 @@ func (b *Board) apiLinks(w http.ResponseWriter, r *http.Request) {
 	}
 	out := APILinks{Limit: linksMax, Links: make([]*APILink, len(paths))}
 	for i, p := range paths {
-		if rel, href, dir, ok := docLink(b.o.Home, b.o.Base, p); ok {
+		if rel, href, dir, ok := docLink(b.o.Home, b.o.Root, b.o.Base, p); ok {
 			out.Links[i] = &APILink{Rel: filepath.ToSlash(rel), Href: href, Dir: dir}
 		}
 	}

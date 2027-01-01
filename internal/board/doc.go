@@ -38,7 +38,22 @@ func hidden(rel string, dir bool) bool {
 		slices.ContainsFunc(ownFolders, func(f string) bool { return strings.EqualFold(f, parts[0]) })
 }
 
-func Resolve(home, rel string) (root, real string, fi fs.FileInfo, err error) {
+func sharedHolds(home, shared, full string) bool {
+	own, err := os.Stat(shared)
+	if err != nil {
+		return false
+	}
+	for dir := full; ; dir = filepath.Dir(dir) {
+		if fi, err := os.Stat(dir); err == nil && os.SameFile(fi, own) {
+			return true
+		}
+		if dir == home || dir == filepath.Dir(dir) {
+			return false
+		}
+	}
+}
+
+func Resolve(home, shared, rel string) (root, real string, fi fs.FileInfo, err error) {
 	if !filepath.IsAbs(home) || strings.ContainsAny(rel, "\\\x00") || slices.Contains(strings.Split(rel, "/"), "..") {
 		return "", "", nil, errOutside
 	}
@@ -65,7 +80,7 @@ func Resolve(home, rel string) (root, real string, fi fs.FileInfo, err error) {
 	if !fi.Mode().IsRegular() && !fi.IsDir() {
 		return "", "", nil, errKind
 	}
-	if hidden(real, fi.IsDir()) {
+	if hidden(real, fi.IsDir()) || sharedHolds(root, shared, full) {
 		return "", "", nil, errHidden
 	}
 	if fi.Mode().IsRegular() {
@@ -78,7 +93,7 @@ func Resolve(home, rel string) (root, real string, fi fs.FileInfo, err error) {
 	return root, real, fi, nil
 }
 
-func openSame(home, rel, root, real string) (*os.File, fs.FileInfo, error) {
+func openSame(home, shared, rel, root, real string) (*os.File, fs.FileInfo, error) {
 	f, err := os.OpenInRoot(root, real)
 	if err != nil {
 		return nil, nil, err
@@ -92,7 +107,7 @@ func openSame(home, rel, root, real string) (*os.File, fs.FileInfo, error) {
 			return nil, nil, errLinked
 		}
 	}
-	_, again, now, rerr := Resolve(home, rel)
+	_, again, now, rerr := Resolve(home, shared, rel)
 	if err != nil || rerr != nil || again != real || !os.SameFile(got, now) {
 		f.Close()
 		return nil, nil, errChanged
@@ -134,8 +149,8 @@ func docURL(base, rel string) string {
 	return base + "/doc/" + (&url.URL{Path: rel}).EscapedPath()
 }
 
-func DocPage(home, rel string) (string, error) {
-	if _, _, _, err := Resolve(home, rel); err != nil {
+func DocPage(home, shared, rel string) (string, error) {
+	if _, _, _, err := Resolve(home, shared, rel); err != nil {
 		return "", err
 	}
 	return docURL("", path.Clean(rel)), nil
@@ -170,17 +185,17 @@ func homeRel(home, p string) (string, bool) {
 	return "", false
 }
 
-func DocHref(home, base, p string) string {
-	_, href, _, _ := docLink(home, base, p)
+func DocHref(home, shared, base, p string) string {
+	_, href, _, _ := docLink(home, shared, base, p)
 	return href
 }
 
-func docLink(home, base, p string) (rel, href string, dir, ok bool) {
+func docLink(home, shared, base, p string) (rel, href string, dir, ok bool) {
 	hr, ok := homeRel(home, p)
 	if !ok {
 		return "", "", false, false
 	}
-	_, real, fi, err := Resolve(home, hr)
+	_, real, fi, err := Resolve(home, shared, hr)
 	if err != nil {
 		return "", "", false, false
 	}
@@ -191,7 +206,7 @@ func (b *Board) linked(ds []Deliverable) []Deliverable {
 	for i, d := range ds {
 		if d.Kind == "file" {
 			b.links.add(b.o.Home, d.Ref, false)
-			ds[i].Href = DocHref(b.o.Home, b.o.Base, d.Ref)
+			ds[i].Href = DocHref(b.o.Home, b.o.Root, b.o.Base, d.Ref)
 		}
 	}
 	return ds
@@ -238,10 +253,10 @@ func (b *Board) linkDigest() uint64 {
 
 const notText = "This file is not text, so the Board does not show it; download it to open it."
 
-func openDoc(home, rel string) (root, real string, f *os.File, fi fs.FileInfo, err error) {
-	root, real, _, err = Resolve(home, rel)
+func openDoc(home, shared, rel string) (root, real string, f *os.File, fi fs.FileInfo, err error) {
+	root, real, _, err = Resolve(home, shared, rel)
 	if err == nil {
-		f, fi, err = openSame(home, rel, root, real)
+		f, fi, err = openSame(home, shared, rel, root, real)
 	}
 	return root, real, f, fi, err
 }

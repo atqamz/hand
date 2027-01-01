@@ -98,7 +98,7 @@ func TestRenderLinksWhatTheExportedCandidatesAndResolutionAccept(t *testing.T) {
 		strings.Repeat("`reports/one.md` ", 40) + strings.Repeat(abs("reports/t1/flow.png")+" ", 40),
 		"",
 	}
-	local := func(p string) string { return board.DocHref(home, "", p) }
+	local := func(p string) string { return board.DocHref(home, "", "", p) }
 	linked := 0
 	for _, text := range corpus {
 		var got []string

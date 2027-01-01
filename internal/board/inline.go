@@ -24,9 +24,9 @@ var (
 )
 
 type inlined struct {
-	home, dir string
-	left      int
-	seen      map[string]inlineEntry
+	home, shared, dir string
+	left              int
+	seen              map[string]inlineEntry
 }
 
 type inlineEntry struct {
@@ -50,7 +50,7 @@ func asciiLower(b []byte) []byte {
 
 func (b *Board) inlineImages(h []byte, rel string) []byte {
 	low := asciiLower(h)
-	n := &inlined{home: b.o.Home, dir: path.Dir(rel), left: maxInlineTotal, seen: map[string]inlineEntry{}}
+	n := &inlined{home: b.o.Home, shared: b.o.Root, dir: path.Dir(rel), left: maxInlineTotal, seen: map[string]inlineEntry{}}
 	var out bytes.Buffer
 	last, stopAt, base := 0, -1, false
 	i := 0
@@ -273,11 +273,11 @@ func (n *inlined) uri(v string) string {
 }
 
 func (n *inlined) load(rel string) inlineEntry {
-	root, real, fi, err := Resolve(n.home, rel)
+	root, real, fi, err := Resolve(n.home, n.shared, rel)
 	if err != nil || !fi.Mode().IsRegular() || fi.Size() == 0 || fi.Size() > min(maxInlineImage, int64(n.left)) {
 		return inlineEntry{}
 	}
-	f, _, err := openSame(n.home, rel, root, real)
+	f, _, err := openSame(n.home, n.shared, rel, root, real)
 	if err != nil {
 		return inlineEntry{}
 	}

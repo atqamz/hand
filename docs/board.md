@@ -54,7 +54,7 @@ The request, the change cursor, the receipts, the model lists and every action a
 
 ## The documents it serves
 
-`GET /api/v1/doc/{path}` reads a file or a folder of the fleet folder, and the clients draw them ([Documents](api.md#documents)). It never serves dot files and dot folders, the files at the top of the fleet folder (`hand.db`, `board.token`, `AGENTS.md` and the rest of Hand's own), `backups/`, `cache/`, `luvus/`, `locks/`, `projects/`, a FIFO or device, a regular file with more than one hard link (a hard link to `hand.db` or `board.token` would otherwise pass the name check; it counts the links on Linux, macOS and Windows, so copy such a file to show it), or a path whose real path, after symlinks, leaves the fleet folder, and it says which rule refused the path.
+`GET /api/v1/doc/{path}` reads a file or a folder of the fleet folder, and the clients draw them ([Documents](api.md#documents)). It never serves dot files and dot folders, the files at the top of the fleet folder (`hand.db`, `board.token`, `AGENTS.md` and the rest of Hand's own), `backups/`, `cache/`, `luvus/`, `locks/`, `projects/`, anything in Hand's own folder (`~/.secondhand` or `SECONDHAND_HOME`, also when it lies inside the fleet folder), a FIFO or device, a regular file with more than one hard link (a hard link to `hand.db` or `board.token` would otherwise pass the name check; it counts the links on Linux, macOS and Windows, so copy such a file to show it), or a path whose real path, after symlinks, leaves the fleet folder, and it says which rule refused the path.
 
 ## Pair a Companion
 

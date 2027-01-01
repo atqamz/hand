@@ -32,8 +32,8 @@ RestartApplications=no
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
-ConfirmUninstall=Remove %1 from this computer?%n%nYour fleets, Hand's .secondhand folder (or the SECONDHAND_HOME folder) and the window's composer drafts are kept.
-UninstalledAll=%1 was removed. Your fleets, Hand's .secondhand folder (or the SECONDHAND_HOME folder) and the window's composer drafts were kept; delete them yourself if you no longer want them. The .secondhand folder can hold logins of accounts that you added in Hand: sign those out first.
+ConfirmUninstall=Remove %1 from this computer?%n%nYour fleets, Hand's .secondhand folder (or the SECONDHAND_HOME folder) and the window's composer drafts are kept.%n%nThe .secondhand folder can hold logins of accounts that you added in Hand. If you want to delete it later, choose No, sign those out first on the Accounts page of Hand, then uninstall.
+UninstalledAll=%1 was removed. Your fleets, Hand's .secondhand folder (or the SECONDHAND_HOME folder) and the window's composer drafts were kept; delete them yourself if you no longer want them. The .secondhand folder can hold logins of accounts that you added in Hand: to sign those out before you delete it, install Hand again.
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop icon"; GroupDescription: "Additional icons:"; Flags: unchecked

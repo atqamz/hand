@@ -109,7 +109,7 @@ func shotMatcher(dir string) *regexp.Regexp {
 	return re
 }
 
-func shots(text, home, base string) (string, []attachment) {
+func shots(text, home, shared, base string) (string, []attachment) {
 	dir := filepath.Join(home, "inbox")
 	re := shotMatcher(dir)
 	lines := strings.Split(text, "\n")
@@ -144,7 +144,7 @@ func shots(text, home, base string) (string, []attachment) {
 		}
 		if byN[n] == "" {
 			byN[n] = name
-			files = append(files, shotFile(home, base, dir, name, n))
+			files = append(files, shotFile(home, shared, base, dir, name, n))
 		}
 		return n
 	}
@@ -178,9 +178,9 @@ func shots(text, home, base string) (string, []attachment) {
 	return strings.Trim(strings.Join(keep, "\n"), "\n"), files
 }
 
-func shotFile(home, base, dir, name string, n int) attachment {
+func shotFile(home, shared, base, dir, name string, n int) attachment {
 	path := filepath.Join(dir, name)
-	a := attachment{Name: name, Label: label(name), N: n, Path: path, Image: isImage(name), Kind: fileKind(label(name)), Href: DocHref(home, base, path)}
+	a := attachment{Name: name, Label: label(name), N: n, Path: path, Image: isImage(name), Kind: fileKind(label(name)), Href: DocHref(home, shared, base, path)}
 	if fi, err := os.Lstat(path); err == nil && fi.Mode().IsRegular() && a.Href != "" {
 		a.Size = size(fi.Size())
 	} else {

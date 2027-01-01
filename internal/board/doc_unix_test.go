@@ -77,7 +77,7 @@ func TestAFifoIsRefused(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("a FIFO blocked the viewer")
 	}
-	if _, _, _, err := board.Resolve(home, "reports/t1/pipe"); err == nil {
+	if _, _, _, err := board.Resolve(home, "", "reports/t1/pipe"); err == nil {
 		t.Fatal("Resolve allowed a FIFO")
 	}
 }
@@ -92,11 +92,11 @@ func TestARelativePathThroughASymlinkOutIsNotLinked(t *testing.T) {
 	link(t, "../../projects", filepath.Join(home, "reports", "t1", "clones"))
 	link(t, "design.md", filepath.Join(home, "reports", "t1", "same.md"))
 	for _, rel := range []string{"reports/t1/escape", "reports/t1/escape/id_ed25519", "reports/t1/notes.md", "reports/t1/up", "reports/t1/db", "reports/t1/clones", "reports/t1/clones/app/README.md"} {
-		if got := board.DocHref(home, "", rel); got != "" {
+		if got := board.DocHref(home, "", "", rel); got != "" {
 			t.Errorf("DocHref(%q) = %q, want no link", rel, got)
 		}
 	}
-	if got := board.DocHref(home, "", "reports/t1/same.md"); got != "/doc/reports/t1/same.md" {
+	if got := board.DocHref(home, "", "", "reports/t1/same.md"); got != "/doc/reports/t1/same.md" {
 		t.Errorf("a link inside the fleet = %q", got)
 	}
 }
