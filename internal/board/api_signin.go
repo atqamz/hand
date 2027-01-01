@@ -77,6 +77,7 @@ type signIns struct {
 	starting sync.Mutex
 	mu       sync.Mutex
 	live     *signIn
+	next     harness.Account
 }
 
 type signIn struct {
@@ -108,8 +109,19 @@ func (s *signIns) swap(from, to *signIn) {
 	}
 }
 
+func (s *signIns) begin(harnessName, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.next = harness.Account{Harness: harnessName, Name: name}
+}
+
 func (s *signIns) uses(a harness.Account) bool {
-	live := s.get()
+	s.mu.Lock()
+	live, next := s.live, s.next
+	s.mu.Unlock()
+	if next.Harness == a.Harness && next.Name == a.Name {
+		return true
+	}
 	if live == nil || live.account != a {
 		return false
 	}
@@ -365,6 +377,8 @@ func (b *Board) apiSignInStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer b.signIns.starting.Unlock()
+	b.signIns.begin(in.Harness, in.Account)
+	defer b.signIns.begin("", "")
 	accounts, err := harness.LoadAccounts(b.o.Harness.Getenv)
 	if err != nil {
 		b.apiFail(w, http.StatusConflict, "conflict", accountFault(err))
