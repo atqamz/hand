@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/atqamz/hand/internal/desktop/remote"
@@ -46,6 +47,8 @@ const (
 	LinkRemoved     = "removed"
 	LinkNeedsUpdate = "needs_update"
 )
+
+var ErrNotKnown = errors.New("the host does not know that")
 
 type RemovedError struct{ Message string }
 
@@ -80,9 +83,11 @@ type Agent struct {
 	Log     func(string)
 	Note    func(link, detail string)
 	Report  time.Duration
+	SignIn  func(id string)
 
 	said  string
 	clock func() Moment
+	live  atomic.Pointer[session]
 }
 
 func (a *Agent) now() Moment {
@@ -145,6 +150,23 @@ type session struct {
 	asked Moment
 }
 
+func (a *Agent) Post(ctx context.Context, path string, body []byte) ([]byte, error) {
+	l := a.live.Load()
+	if l == nil {
+		return nil, errors.New("the host is not connected")
+	}
+	status, _, raw, err := l.post(ctx, path, jsonBody, body)
+	switch {
+	case err != nil:
+		return nil, err
+	case status == http.StatusNotFound:
+		return nil, ErrNotKnown
+	case status != http.StatusOK:
+		return nil, refused(status, raw)
+	}
+	return raw, nil
+}
+
 type event struct {
 	name string
 	data []byte
@@ -167,6 +189,7 @@ func (a *Agent) connect(ctx context.Context) (connected bool, err error) {
 	tr := &http.Transport{ResponseHeaderTimeout: answerWait, IdleConnTimeout: 20 * time.Second}
 	defer tr.CloseIdleConnections()
 	l := session{a: a, hc: &http.Client{Transport: tr}, base: "http://" + addr + "/" + g.Fleet + "/api/v1/runner/", sent: make(chan struct{}, 1), asked: a.now()}
+	defer a.live.Store(nil)
 
 	quiet := time.AfterFunc(answerWait, cancel)
 	defer quiet.Stop()
@@ -203,7 +226,14 @@ func (a *Agent) connect(ctx context.Context) (connected bool, err error) {
 						idle = missedBeats * time.Duration(h.BeatMS) * time.Millisecond
 					}
 				}
-				if e.name != "beat" && e.name != "" {
+				if e.name == "sign-in" {
+					var in struct {
+						ID string `json:"id"`
+					}
+					if a.SignIn != nil && a.live.Load() != nil && json.Unmarshal(e.data, &in) == nil && in.ID != "" {
+						a.SignIn(in.ID)
+					}
+				} else if e.name != "beat" && e.name != "" {
 					e.read = a.now()
 					select {
 					case events <- e:
@@ -243,6 +273,7 @@ func (a *Agent) connect(ctx context.Context) (connected bool, err error) {
 					reporting.Go(func() { l.sendFiles(ctx) })
 				}
 				connected = true
+				a.live.Store(&l)
 				a.note(LinkConnected, "")
 				a.said = ""
 				a.say(fmt.Sprintf("connected to fleet %s as runner %s", g.FleetName, g.Name))

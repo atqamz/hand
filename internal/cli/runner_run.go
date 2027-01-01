@@ -128,6 +128,15 @@ func (c *runnerCache) cli(out io.Writer) *runner {
 	return &runner{env: env, home: c.home, root: c.dir, caller: "runner", fromHost: true}
 }
 
+func (c *runnerCache) signIns(fleetID string, log func(string)) (*board.MachineSignIns, *signIns) {
+	r := c.cli(c.warn)
+	terminals := newSignIns(r.env, r.caller, r.home, fleetID)
+	terminals.r.root, terminals.remote = r.root, true
+	m := board.NewMachineSignIns()
+	m.Getenv, m.Logins, m.Start, m.Log = r.env.Getenv, r.logins, terminals.start, log
+	return m, terminals
+}
+
 func (c *runnerCache) with(fn func(*state.Store) error) error {
 	st, err := c.cli(io.Discard).store()
 	if err != nil {
@@ -625,6 +634,8 @@ func cmdRunnerRun(r *runner, args []string) error {
 	var caches []*runnerCache
 	var watchers []*watcher
 	var locks []*os.File
+	var channels []*board.MachineSignIns
+	var programs []*signIns
 	for _, j := range joined {
 		cache, err := r.openCache(ctx, j)
 		if err != nil {
@@ -650,15 +661,19 @@ func cmdRunnerRun(r *runner, args []string) error {
 		defer w.st.Close()
 		name := j.grant.FleetName
 		locks, caches, watchers = append(locks, lock), append(caches, cache), append(watchers, w)
-		agents = append(agents, &runnerpkg.Agent{Grant: j.grant, KeyDir: filepath.Join(cache.dir, "key"), Version: buildID(), Dial: dial, Work: cache, Report: runnerReport,
+		log := func(line string) {
+			fmt.Fprintf(out, "%s %s: %s\n", time.Now().UTC().Format(time.RFC3339), name, terminalSafe(line))
+		}
+		channel, terminals := cache.signIns(j.grant.Fleet, log)
+		a := &runnerpkg.Agent{Grant: j.grant, KeyDir: filepath.Join(cache.dir, "key"), Version: buildID(), Dial: dial, Work: cache, Report: runnerReport,
 			Note: func(link, detail string) {
 				if err := runnerpkg.NoteLinkState(cache.dir, link, detail, r.env.Now()); err != nil {
 					fmt.Fprintf(out, "warning: the connection state could not be kept: %v\n", err)
 				}
 			},
-			Log: func(line string) {
-				fmt.Fprintf(out, "%s %s: %s\n", time.Now().UTC().Format(time.RFC3339), name, terminalSafe(line))
-			}})
+			Log: log, SignIn: channel.Notice}
+		channel.Post = a.Post
+		agents, channels, programs = append(agents, a), append(channels, channel), append(programs, terminals)
 	}
 	var wg sync.WaitGroup
 	gone := make([]error, len(agents))
@@ -667,9 +682,14 @@ func cmdRunnerRun(r *runner, args []string) error {
 			watched, stop := context.WithCancel(ctx)
 			var watch sync.WaitGroup
 			watch.Go(func() { caches[i].watch(watched, watchers[i]) })
+			programs[i].sweep()
+			watch.Go(func() { channels[i].Run(watched) })
 			err := a.Run(ctx)
 			stop()
 			watch.Wait()
+			if err := programs[i].Close(); err != nil {
+				fmt.Fprintf(out, "warning: a sign-in could not be closed: %v\n", err)
+			}
 			if err != nil {
 				_ = flock.Release(locks[i])
 				gone[i] = fmt.Errorf("%w: fleet %s no longer takes this runner: %v; `hand runner status` shows what is left here", state.ErrConflict, a.Grant.FleetName, err)

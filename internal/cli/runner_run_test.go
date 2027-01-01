@@ -203,6 +203,7 @@ type joinedPair struct {
 	checkout      string
 	start         []string
 	board         string
+	stop          func() string
 }
 
 func joinRunner(t *testing.T) joinedPair {
@@ -217,7 +218,7 @@ func joinRunner(t *testing.T) joinedPair {
 		t.Fatalf("clone: %v\n%s", err, out)
 	}
 
-	board, peer, _ := startPeerBoard(t, host.h, "--iroh")
+	board, peer, stop := startPeerBoard(t, host.h, "--iroh")
 	secret, err := os.ReadFile(peerFile(host.h))
 	if err != nil {
 		t.Fatal(err)
@@ -240,7 +241,7 @@ func joinRunner(t *testing.T) joinedPair {
 	m.in = strings.NewReader("yes\n")
 	m.ok("runner", "join", "--name", "laptop", link)
 	start := []string{"attempt", "start", "--runner", "laptop", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--prompt-file", host.brief, "t1"}
-	return joinedPair{host, machine, proxy, checkout, start, board}
+	return joinedPair{host, machine, proxy, checkout, start, board, stop}
 }
 
 func TestARunnerRunsTheHostsAttemptAndLosesNothingWhenTheConnectionDrops(t *testing.T) {

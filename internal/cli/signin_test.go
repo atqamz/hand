@@ -107,12 +107,16 @@ func newSignInRig(t *testing.T, params map[string]string) signInRig {
 		t.Fatal(err)
 	}
 	rig.bin, rig.id = bin, field(h.ok("init"), "id")
+	rig.stopAfter(t)
+	return rig
+}
+
+func (r signInRig) stopAfter(t *testing.T) {
 	t.Cleanup(func() {
-		stop := exec.Command(bin, "--session", fleet.Session(rig.id)+"-sign-in", "server", "stop")
-		stop.Env = h.env(nil, nil).Environ()
+		stop := exec.Command(r.bin, "--session", fleet.Session(r.id)+"-sign-in", "server", "stop")
+		stop.Env = r.h.env(nil, nil).Environ()
 		_ = stop.Run()
 	})
-	return rig
 }
 
 func (r signInRig) calls(t *testing.T) (pids []int, args []string) {
