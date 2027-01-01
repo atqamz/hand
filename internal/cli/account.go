@@ -137,7 +137,7 @@ func (r *runner) accountState(ctx context.Context, a harness.Account) accountSta
 	if gone, ok := leftChecks.Load(a.Folder); ok {
 		select {
 		case <-gone.(<-chan struct{}):
-		default:
+		case <-ctx.Done():
 			return accountState{accountUnknown, ran + " from an earlier check still runs"}
 		}
 	}
