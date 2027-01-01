@@ -740,7 +740,7 @@ The host writes one `sign-in` event, `{"id": "..."}`, to the runner's open order
 | Route | Body | Answer |
 |---|---|---|
 | `POST /api/v1/runner/sign-in/open` | `{id}` | `{harness, account}`; once for each `id`, so a repeated or late event starts no second program |
-| `POST /api/v1/runner/sign-in/screen` | `{id, harness, account, running, signed_in, why, screen, cursor, revision}`, at most 256 KiB; at the end `closed: true` | `{}` |
+| `POST /api/v1/runner/sign-in/screen` | `{id, harness, account, running, signed_in, why, screen, cursor, revision}`, at most 256 KiB; at the end `closed: true`, with `left` when a program could not be ended | `{}` |
 | `POST /api/v1/runner/sign-in/input` | `{id, took, refused}`: the number of the last step that the runner gave to the program, 0 before the first, and whether the program refused it | after at most 20 seconds `{step, held_ms}` with one of `text`, `paste` or `key`, `{stop: true}`, or `{}` |
 
 - Each route answers `404 not_found` unless the host itself opened that `id` on that runner and it is still open, and the runner then ends the program.

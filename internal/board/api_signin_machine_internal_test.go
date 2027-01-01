@@ -314,6 +314,33 @@ func TestASignInOnAMachineEndsOnBothSides(t *testing.T) {
 	}
 }
 
+type stuckTerminal struct{ *typedTerminal }
+
+func (s stuckTerminal) Close() error {
+	_ = s.typedTerminal.Close()
+	return errors.New("process 4711 did not end\x1b[2J")
+}
+
+func TestACancelSaysWhenTheProgramOnTheMachineCouldNotBeEnded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newMachineRig(t, "work")
+		start := rig.channel.Start
+		rig.channel.Start = func(ctx context.Context, a harness.Account) (SignInTerminal, error) {
+			f, err := start(ctx, a)
+			return stuckTerminal{f.(*typedTerminal)}, err
+		}
+		rig.listen(t)
+		rig.run(t)
+		rec := rig.host("sign-in/stop", `{"id":"`+rig.start(t).ID+`"}`)
+		if code := errCode(t, rec, http.StatusConflict); code != "conflict" || !strings.Contains(rec.Body.String(), "the sign-in could not be closed: attic: process 4711 did not end [2J") {
+			t.Errorf("the stop = %s", rec.Body)
+		}
+		if !strings.Contains(rig.logged.text(), "the sign-in could not be closed: process 4711 did not end") {
+			t.Errorf("the runner log = %q", rig.logged.text())
+		}
+	})
+}
+
 func TestASignInOnAMachineStartsOnceOrNotAtAll(t *testing.T) {
 	const work = `{"machine":"attic","harness":"claude","account":"work"}`
 	refused := func(t *testing.T, rig *machineRig, body, want string) {

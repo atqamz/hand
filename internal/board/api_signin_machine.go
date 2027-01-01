@@ -34,7 +34,8 @@ type machineSignInOpen struct {
 
 type machineSignInScreen struct {
 	APISignIn
-	Closed bool `json:"closed,omitempty"`
+	Closed bool   `json:"closed,omitempty"`
+	Left   string `json:"left,omitempty"`
 }
 
 type machineSignInTook struct {
@@ -67,6 +68,7 @@ type machineSignIn struct {
 	stop    bool
 	lost    bool
 	why     string
+	left    string
 	screen  int64
 	steps   int64
 	took    int64
@@ -144,6 +146,11 @@ func (m *machineSignIn) Close() error {
 	m.change(func() { m.stop, m.waiting = true, nil })
 	if !m.await(context.Background(), signInEnds, func() bool { return m.closed || m.lost || !m.opened }) {
 		return fmt.Errorf("%s did not say that it ended; it ends there by itself after 2 minutes without this computer", m.runner.Name)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.left != "" {
+		return errors.New(m.runner.Name + ": " + m.left)
 	}
 	return nil
 }
@@ -299,7 +306,7 @@ func (b *Board) apiRunnerSignInScreen(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if in.Closed {
-			m.closed, m.why = true, plainLine(in.Why)
+			m.closed, m.why, m.left = true, plainLine(in.Why), plainLine(in.Left)
 			in.Running, in.Screen = false, ""
 			if !m.opened {
 				return
