@@ -56,12 +56,13 @@ func startOnRunner(r *runner, name string, taskID int64, spec harness.Spec, prom
 	}
 	var attached, recovery string
 	var files []runnerpkg.AttachedFile
-	if prev.ID == 0 {
-		if attached, err = r.attachedBlock(taskID); err == nil {
-			files, err = r.attachedFiles(ctx, st, taskID)
+	if prev.ID != 0 {
+		if recovery, err = r.attemptRecovery(prev.ID); err != nil {
+			return err
 		}
-	} else {
-		recovery, err = r.attemptRecovery(prev.ID)
+	}
+	if attached, err = r.attachedBlock(taskID); err == nil {
+		files, err = r.attachedFiles(ctx, st, taskID)
 	}
 	if err != nil {
 		return err

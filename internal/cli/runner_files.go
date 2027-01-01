@@ -262,6 +262,23 @@ func (c *runnerCache) KeepAttached(attempt int64, f runnerpkg.AttachedFile, offs
 	if attempt < 1 || !inbox.Stored.MatchString(f.Name) || !state.FileSum.MatchString(f.SHA256) || f.Size < 0 || f.Size > state.MaxReportFile {
 		return 0, errors.New("the order does not describe it well")
 	}
+	if len(piece) == 0 {
+		known := false
+		err := c.with(func(st *state.Store) error {
+			_, err := st.Attempt(context.Background(), attempt)
+			known = err == nil
+			if errors.Is(err, state.ErrNotFound) {
+				return nil
+			}
+			return err
+		})
+		if err != nil {
+			return 0, err
+		}
+		if known {
+			return f.Size, nil
+		}
+	}
 	dir := attachedDir(attempt)
 	if transfer.Has(c.home, dir, f.Name, f.SHA256, f.Size) {
 		return f.Size, nil
@@ -273,7 +290,7 @@ func (c *runnerCache) KeepAttached(attempt int64, f runnerpkg.AttachedFile, offs
 	return have, err
 }
 
-func attachedHere(home string, attempt int64, files []runnerpkg.AttachedFile) (string, error) {
+func attachedHere(home string, attempt, continues int64, files []runnerpkg.AttachedFile) (string, error) {
 	if len(files) == 0 {
 		return "", nil
 	}
@@ -284,6 +301,9 @@ func attachedHere(home string, attempt int64, files []runnerpkg.AttachedFile) (s
 			return "", fmt.Errorf("%w: the attached file %s is not on this runner; start the task again", state.ErrConflict, f.Name)
 		}
 		b.WriteString("\n" + inbox.LineIn(dir, i+1, f.Name))
+	}
+	if continues != 0 {
+		b.WriteString("\nThey replace the files under " + attachedDir(continues) + ", a folder that no longer exists.")
 	}
 	return attachedHeader + b.String(), nil
 }
