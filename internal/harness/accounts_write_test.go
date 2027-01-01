@@ -174,6 +174,9 @@ func TestAnAddedAccountGetsAPrivateFolderOfHand(t *testing.T) {
 			if err := os.MkdirAll(folder, 0o755); err != nil {
 				t.Fatal(err)
 			}
+			if err := os.Chmod(folder, 0o755); err != nil {
+				t.Fatal(err)
+			}
 			if err := os.WriteFile(filepath.Join(folder, "login"), []byte("made up"), 0o600); err != nil {
 				t.Fatal(err)
 			}

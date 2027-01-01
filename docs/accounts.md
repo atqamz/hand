@@ -163,7 +163,7 @@ Hand records which attempts ran on the spare since schema 50. An older attempt c
 
 ## Fill a new Claude folder
 
-It starts empty: none of your `CLAUDE.md`, rules, skills, settings or hooks, including any hook that keeps secrets out of transcripts.
+It starts empty: none of your `CLAUDE.md`, rules, skills, settings or hooks, including any hook that keeps secrets out of transcripts. Use the folder that `accounts.json` names for the account in place of the one in these commands.
 
 ```sh
 echo '@~/.claude/CLAUDE.md' >> ~/.secondhand/accounts/claude-work/CLAUDE.md
@@ -176,7 +176,7 @@ Copy `settings.json` once and read it first: `apiKeyHelper` or a key under `env`
 
 ## Remove an account
 
-Clear the choices that name it (`hand account default … --clear`, `hand account spare claude --clear`), sign out with `CLAUDE_CONFIG_DIR=~/.secondhand/accounts/claude-work claude auth logout` or `CODEX_HOME=~/.secondhand/accounts/codex-work codex logout`, delete the entry in the file, then delete the folder yourself. Hand never removes it. The Board's [removal](api.md#accounts) takes the entry, the share and this fleet's spare away, and signs the account out when asked to. Its answer carries a warning when the share or the spare could not be cleared. It refuses while a worker, a supervisor, a choice or another fleet's spare uses the account.
+Clear the choices that name it (`hand account default … --clear`, `hand account spare claude --clear`), sign out in the folder that the file names for it, for example with `CLAUDE_CONFIG_DIR=~/.secondhand/accounts/claude-work claude auth logout` or `CODEX_HOME=~/.secondhand/accounts/codex-work codex logout`, delete the entry in the file, then delete the folder yourself. Hand never removes it. The Board's [removal](api.md#accounts) takes the entry, the share and this fleet's spare away, and signs the account out when asked to. Its answer carries a warning when the share or the spare could not be cleared. It refuses while a worker, a supervisor, a choice or another fleet's spare uses the account.
 
 ## What this does not protect
 
