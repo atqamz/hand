@@ -113,7 +113,7 @@ While the use is at or over what is open, the account is held:
 Hand compares the numbers each time, so a changed `budget.json` counts at once. After a reset on a Saturday or a Sunday the account is held until Monday, because those days open nothing. `hand attempt keys` and `hand attach` are your own hands on the terminal and are never held at a share.
 
 - Without a number nothing is held. No number arrives before the first answer of a session, from a reader, or from a login without a weekly limit, such as an API key.
-- A session that ran when you added the entry sends nothing until it starts again. A [runner](vocabulary.md#runner) reads its own `budget.json` and keeps its numbers, which `hand account` shows there. It starts no watcher, so it gives no warning and no wake of its own, and it holds no work, also when `hand account` there says `held`.
+- A session that ran when you added the entry sends nothing until it starts again. A [runner](vocabulary.md#runner) reads its own `budget.json` and keeps its numbers, which `hand account` shows there. Its watcher acts only on its workers, so it gives no warning and no wake of its own, and it holds no work, also when `hand account` there says `held`.
 - A project's own status line is not shown in these sessions. `disableAllHooks` and a managed setting can turn the status line off, and then no number arrives.
 - On Windows Hand sets no status line, so no number arrives.
 - Hand keeps the highest number of the week. When the provider lowers it inside a week, delete the `usage` folder.
