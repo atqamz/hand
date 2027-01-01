@@ -282,7 +282,10 @@ func TestTheBoardAddsAndSignsOutAnAccount(t *testing.T) {
 		}
 	}
 	act("add", "claude", "work", false, http.StatusOK, `"name":"work"`)
-	act("add", "claude", "new", false, http.StatusOK, `"state":"no folder"`)
+	act("add", "claude", "new", false, http.StatusOK, `"state":"not checked"`)
+	if res, _, got := hostAPI(t, "GET", fleetURL, "/accounts/logins", nil, "", cookies); res.StatusCode != http.StatusOK || !strings.Contains(got, `"state":"no folder"`) {
+		t.Fatalf("logins = %d: %s", res.StatusCode, got)
+	}
 	act("add", "codex", "work", false, http.StatusOK, `"receipt":"codex (work) is added"`)
 	has(t, "hand account", h.ok("account"), "claude,work,", "claude,new,", "codex,work,")
 	act("remove", "claude", "new", true, http.StatusOK, "signed out and removed")
