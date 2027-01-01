@@ -229,6 +229,12 @@ func TestAPILoginsChoosesAnAccount(t *testing.T) {
 			}
 		})
 	}
+	r.write(t, "accounts.json", `{"claude":{}}`)
+	e := testAPIError(t, apiPostRaw(t, h, loginsPath+"default", `{"harness":"claude","account":"side"}`, token, true), http.StatusConflict, "conflict")
+	if !strings.Contains(e.Message, "is the spare account of this fleet") {
+		t.Errorf("a spare that is not listed: %q", e.Message)
+	}
+	testAPIError(t, apiPostRaw(t, h, loginsPath+"default", `{"harness":"claude","account":"side","project":"hand"}`, token, true), http.StatusNotFound, "not_found")
 	const body = `{"harness":"claude","account":"work"}`
 	testAPIError(t, apiPostRaw(t, h, loginsPath+"default", body, "", true), http.StatusForbidden, "csrf_required")
 	r.fx.options.Control = nil
@@ -328,6 +334,15 @@ func TestAPILoginsFinishesARemovalWhoseCallerLeft(t *testing.T) {
 func TestAPILoginsRefusesToAddOrRemove(t *testing.T) {
 	const removeSide, signOutSide = `{"harness":"claude","account":"side"}`, `{"harness":"claude","account":"side","sign_out":true}`
 	none := func(*testing.T, accountsRig) {}
+	loginVariable := func(_ *testing.T, r accountsRig) {
+		getenv := r.fx.options.Harness.Getenv
+		r.fx.options.Harness.Getenv = func(k string) string {
+			if k == "CLAUDE_CONFIG_DIR" {
+				return filepath.Join(r.root, "side")
+			}
+			return getenv(k)
+		}
+	}
 	for _, c := range []struct {
 		name, path, body string
 		before           func(*testing.T, accountsRig)
@@ -391,6 +406,8 @@ func TestAPILoginsRefusesToAddOrRemove(t *testing.T) {
 				return nil
 			}
 		}, 409, "of fleet golden uses claude (side)"},
+		{"the default login that a variable names", "remove", removeSide, loginVariable, 409, "CLAUDE_CONFIG_DIR names the folder of claude (side)"},
+		{"the default login that a variable names, signed out", "remove", signOutSide, loginVariable, 409, "CLAUDE_CONFIG_DIR names the folder of claude (side)"},
 		{"a sign-out that fails", "remove", signOutSide, func(t *testing.T, r accountsRig) {
 			if err := os.Mkdir(filepath.Join(r.root, "side"), 0o700); err != nil {
 				t.Fatal(err)

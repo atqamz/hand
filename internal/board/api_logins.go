@@ -416,6 +416,15 @@ func (b *Board) apiLoginDefault(w http.ResponseWriter, r *http.Request) {
 }
 
 func (b *Board) chooseLogin(ctx context.Context, project, harnessName, name string) error {
+	if project == "" {
+		spare, err := b.st.AccountSpare(ctx, harnessName)
+		if err != nil {
+			return err
+		}
+		if spare != "" && spare == cmp.Or(name, state.DefaultAccount) {
+			return fmt.Errorf("%w: %s (%s) is the spare account of this fleet; turn the spare off first", state.ErrConflict, harnessName, spare)
+		}
+	}
 	if name != "" && name != state.DefaultAccount {
 		listed, err := harness.LoadAccounts(b.o.Harness.Getenv)
 		if err != nil {
@@ -426,11 +435,5 @@ func (b *Board) chooseLogin(ctx context.Context, project, harnessName, name stri
 		}
 	}
 	_, err := b.st.SetAccountDefault(ctx, project, harnessName, name)
-	if errors.Is(err, state.ErrInvalid) {
-		spare, spareErr := b.st.AccountSpare(ctx, harnessName)
-		if spareErr == nil && spare != "" && spare == cmp.Or(name, state.DefaultAccount) {
-			return fmt.Errorf("%w: %s (%s) is the spare account of this fleet; turn the spare off first", state.ErrConflict, harnessName, spare)
-		}
-	}
 	return err
 }
