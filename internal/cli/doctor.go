@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -323,11 +324,23 @@ func (r *runner) doctorFleet(ctx context.Context, d *toon.Doc, c *checks, root s
 		c.add("fleet", "ok", "")
 	}
 	if runtime.GOOS != "windows" {
-		switch enforced, err := modesEnforced(r.home); {
+		enforced, err := modesEnforced(r.home)
+		shared, serr := modesEnforced(root)
+		logins := filepath.Join(root, "accounts")
+		info, aerr := os.Stat(logins)
+		switch {
 		case err != nil:
 			c.add("modes", "warn", "could not test whether this filesystem enforces file modes: "+err.Error())
 		case !enforced:
 			c.add("modes", "warn", "this filesystem does not enforce file modes, so board.token and hand.db are readable by anyone who can mount it; encrypt the volume")
+		case serr != nil:
+			c.add("modes", "warn", "could not test whether the filesystem of "+root+" enforces file modes: "+serr.Error())
+		case !shared:
+			c.add("modes", "warn", "the filesystem of "+root+" does not enforce file modes, so the logins of added accounts and board.peer are readable by anyone who can mount it; encrypt the volume")
+		case aerr != nil && !errors.Is(aerr, fs.ErrNotExist):
+			c.add("modes", "warn", "could not read the mode of "+logins+": "+aerr.Error())
+		case aerr == nil && info.Mode().Perm()&0o077 != 0:
+			c.add("modes", "warn", fmt.Sprintf("%s has mode %04o, so other users of this computer can reach the logins in it; run `chmod 700` on it", logins, info.Mode().Perm()))
 		default:
 			c.add("modes", "ok", "")
 		}

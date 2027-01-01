@@ -397,6 +397,52 @@ func TestDoctorReadsTheOmpCacheFromTheFleetHomeWhateverTheWorkingDirectory(t *te
 	}
 }
 
+func TestDoctorTestsTheModesOfHandsFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no file modes")
+	}
+	fx := newDoctorFixture(t)
+	root, err := filepath.EvalSymlinks(fx.h.vars["SECONDHAND_HOME"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	logins := filepath.Join(root, "accounts")
+	if err := os.Mkdir(logins, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	probe := *cli.ModesEnforced
+	t.Cleanup(func() { *cli.ModesEnforced = probe })
+	noModes := func(dir string) (bool, error) { return dir != root, nil }
+	noTest := func(dir string) (bool, error) {
+		if dir == root {
+			return false, os.ErrPermission
+		}
+		return true, nil
+	}
+	for _, c := range []struct {
+		mode  os.FileMode
+		probe func(string) (bool, error)
+		state string
+		fix   []string
+	}{
+		{0o700, probe, "ok", nil},
+		{0o750, probe, "warn", []string{logins, "0750", "chmod 700"}},
+		{0o700, noModes, "warn", []string{root, "encrypt the volume"}},
+		{0o700, noTest, "warn", []string{root, "could not test"}},
+	} {
+		if err := os.Chmod(logins, c.mode); err != nil {
+			t.Fatal(err)
+		}
+		*cli.ModesEnforced = c.probe
+		out := fx.h.ok("doctor")
+		row := checkRows(t, out)["modes"]
+		if row[0] != c.state {
+			t.Errorf("modes = %q, want %s", row, c.state)
+		}
+		has(t, "modes", row[1], c.fix...)
+	}
+}
+
 func TestDoctorRepairsNothing(t *testing.T) {
 	fx := newDoctorFixture(t)
 	link := filepath.Join(fx.h.vars["SECONDHAND_HOME"], "index", fx.id)

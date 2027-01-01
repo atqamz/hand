@@ -47,7 +47,7 @@ func linksParity(t *testing.T, h http.Handler, home string, paths []string) {
 	t.Helper()
 	got := linksOf(t, h, paths...)
 	for i, p := range paths {
-		want := board.DocHref(home, "", p)
+		want := board.DocHref(home, "", "", p)
 		switch l := got.Links[i]; {
 		case want == "" && l != nil:
 			t.Errorf("%q: DocHref refuses, the route answers %+v", p, *l)
@@ -252,7 +252,7 @@ func TestAPILinksAnswersWithTheBoardsBase(t *testing.T) {
 		t.Fatalf("links = %d (%v): %.200s", rec.Code, err, rec.Body)
 	}
 	got := env.Data
-	want := board.DocHref(home, "/f00000000e0aa", "reports/t1/design.md")
+	want := board.DocHref(home, "", "/f00000000e0aa", "reports/t1/design.md")
 	if got.Links[0] == nil || got.Links[0].Href != want || want != "/f00000000e0aa/doc/reports/t1/design.md" || got.Links[1] != nil || got.Links[2] == nil || !got.Links[2].Dir {
 		t.Fatalf("links = %+v, want %q", got.Links, want)
 	}

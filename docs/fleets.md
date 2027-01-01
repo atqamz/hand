@@ -133,7 +133,7 @@ What travels and what stays:
 
 Limits:
 
-- exFAT and FAT have no POSIX modes, no hard links and no symlinks. Hand ignores a refused `chmod`, and `hand doctor`'s `modes` row warns that `board.token` and `hand.db` are readable by anyone who can mount the disk. Repositories under `projects/` lose their executable bits and cannot hold two paths that differ only in case. ext4, btrfs and APFS volumes work and enforce modes, but only on systems that read them.
+- exFAT and FAT have no POSIX modes, no hard links and no symlinks. Hand ignores a refused `chmod`, and `hand doctor`'s `modes` row warns that `board.token` and `hand.db` are readable by anyone who can mount the disk. The row tests the folder of `SECONDHAND_HOME` too, and warns when other users can reach the logins in its `accounts/`. Repositories under `projects/` lose their executable bits and cannot hold two paths that differ only in case. ext4, btrfs and APFS volumes work and enforce modes, but only on systems that read them.
 - Encryption belongs to the volume: LUKS on Linux, FileVault or an encrypted APFS volume on macOS, BitLocker on Windows, or VeraCrypt to read one volume on all three. A lost unencrypted disk is a lost `board.token`, report history and every path in `hand.db`.
 - One machine at a time. Do not put a fleet on a network share (SQLite's WAL needs coherent shared memory), do not open it on two machines at once, and close the watcher, board and supervisor before unplugging. [Hand detects a second host](#which-host-has-the-fleet-open) only through the marker below, which a disk cannot update once it is unplugged.
 

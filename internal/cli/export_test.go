@@ -58,6 +58,7 @@ var (
 	Reconnect          = &reconnectDelay
 	BackOff            = backOff
 	LuvusTimeout       = &luvusTimeout
+	ModesEnforced      = &modesEnforced
 	UpdateMin          = &updateMin
 	UpdateHooks        = &updateHooks
 	UninstallHooks     = &uninstallHooks

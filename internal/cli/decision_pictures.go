@@ -24,7 +24,7 @@ func (r *runner) checkPictures(question string) error {
 }
 
 func (r *runner) drawable(rel string) bool {
-	root, real, fi, err := board.Resolve(r.home, rel)
+	root, real, fi, err := board.Resolve(r.home, r.root, rel)
 	if err != nil || !fi.Mode().IsRegular() {
 		return false
 	}

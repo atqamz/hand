@@ -686,7 +686,7 @@ func TestAnOpenSignInIsFoundAndFollowed(t *testing.T) {
 		{later(4, "the fourth screen"), nil, "the sixth screen", "the fourth screen"},
 		{later(7, ""), errors.New("made up: no route"), "The screen could not be read: made up: no route", "the fifth screen"},
 		{later(7, "the seventh screen"), nil, "the seventh screen", "could not be read"},
-		{nil, nil, "The sign-in of claude (studio) was closed.", "the seventh screen"},
+		{nil, nil, "claude (studio) was not signed in: the Board restarted, or another window closed the sign-in.", "signing in"},
 	} {
 		f.mu.Lock()
 		f.si.now, f.si.readErr = c.now, c.readErr
@@ -696,8 +696,57 @@ func TestAnOpenSignInIsFoundAndFollowed(t *testing.T) {
 		mustText(t, tt, c.want)
 		mustNotText(t, tt, c.gone)
 	}
-	mustFocus(t, tt, moreStudio)
+	mustFocus(t, tt, claudeScreen)
 	wantSteps(t, f)
+}
+
+func TestTheRestOfACodeStaysOnASignInThatIsLost(t *testing.T) {
+	another := signInRunning("the screen of another sign-in", 0, 0)
+	another.ID = "made-up-later"
+	for _, width := range []int{windowWidth, 480} {
+		for name, now := range map[string]*desktop.SignIn{"the board restarted": nil, "another window started one": &another} {
+			t.Run(fmt.Sprintf("%s at %d", name, width), func(t *testing.T) {
+				f := signInFixture(t)
+				app, tt := signInPage(t, f)
+				tt.SetSize(width, windowHeight)
+				app.DraftDir = t.TempDir()
+				poll := pollLogins(app)
+				posted := postLater(app)
+				typeIn(tt, "c")
+				answered := waitPost(t, posted)
+				typeIn(tt, "o")
+				wantSteps(t, f, typed("c"))
+				later := app.Post
+				app.Post = nil
+				f.mu.Lock()
+				f.si.now, f.si.log = now, nil
+				f.mu.Unlock()
+				poll()
+				app.Post = later
+				answered()
+				app.Post = nil
+				tt.Frame()
+				mustText(t, tt, "the Board restarted, or another window closed the sign-in")
+				typeIn(tt, "m-rest")
+				poll()
+				press(tt, ui.KeyM)
+				typeIn(tt, "m-more")
+				tt.Frame()
+				mustFocus(t, tt, claudeScreen)
+				mustText(t, tt, "the Board restarted, or another window closed the sign-in")
+				wantSteps(t, f)
+				if left, err := os.ReadDir(app.DraftDir); app.Draft != "" || err != nil || len(left) != 0 {
+					t.Errorf("a draft of %d letters, %d files, %v", len(app.Draft), len(left), err)
+				}
+				f.mu.Lock()
+				f.si.now, f.si.err = nil, &desktop.APIError{Status: http.StatusNotFound, Message: "made up: not open"}
+				f.mu.Unlock()
+				step(t, tt, "Close")
+				tt.Frame()
+				mustText(t, tt, listOfLogins)
+			})
+		}
+	}
 }
 
 func TestTheScreenOfASignInIsReadAgainAfterEachAnswer(t *testing.T) {

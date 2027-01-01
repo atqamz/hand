@@ -84,7 +84,7 @@ func cmdOpen(r *runner, args []string) error {
 	ctx := r.ctx()
 	link := viewlink.Link{Fleet: r.fleet.ID}
 	if docSet {
-		rel, err := docRel(*doc, func() (string, error) { return board.DocPage(r.home, *doc) })
+		rel, err := docRel(*doc, func() (string, error) { return board.DocPage(r.home, r.root, *doc) })
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
 				return fmt.Errorf("%w: %s", state.ErrNotFound, *doc)
@@ -98,7 +98,7 @@ func cmdOpen(r *runner, args []string) error {
 			return err
 		}
 		if d.Kind == "file" {
-			if href := board.DocHref(r.home, "", d.Ref); href != "" {
+			if href := board.DocHref(r.home, r.root, "", d.Ref); href != "" {
 				rel, err := docRel(d.Ref, func() (string, error) { return href, nil })
 				if err != nil {
 					return err

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -473,6 +474,29 @@ func TestAPIDocRefusesWhatTheBoardRefuses(t *testing.T) {
 		{"", 403}, {".", 307}, {"..", 307}, {"reports/t1/missing.md", 404}, {"reports/t1/design.md/x", 404}, {"reports/missing/", 404},
 		{"reports/t1/design.md", 200}, {"reports/t1", 200}, {"reports", 200}, {"reports/t1/sub", 200},
 	})
+}
+
+func TestTheBoardShowsNothingOfHandsFolderInsideAFleet(t *testing.T) {
+	home := fleetFolder(t, map[string]string{"own/accounts/codex-work/auth.json": secret, "own/accounts.json": secret, "own/board.peer": secret, "own/worktrees/f1/a1/README.md": secret, "owner/notes.md": "# notes\n", "reports/t1/design.md": design})
+	own := filepath.Join(home, "own")
+	h := board.New(open(t), token, board.Options{Home: home, Root: own, Controls: true})
+	paths := []string{"own", "own/accounts", "own/accounts/codex-work", "own/accounts/codex-work/auth.json", "own/accounts.json", "own/board.peer", "own/worktrees/f1/a1/README.md"}
+	if err := os.Symlink(own, filepath.Join(home, "reports", "way")); err == nil {
+		paths = append(paths, "reports/way", "reports/way/board.peer", "reports/way/accounts/codex-work/auth.json")
+	} else if runtime.GOOS != "windows" {
+		t.Fatal(err)
+	}
+	for _, rel := range paths {
+		refused(t, h, "/api/v1/doc/"+rel, policy["hidden"])
+		refused(t, h, "/api/v1/doc/"+rel+"?raw", policy["hidden"])
+		if href := board.DocHref(home, own, "", rel); href != "" {
+			t.Errorf("DocHref(%q) = %q, want no link", rel, href)
+		}
+	}
+	contains(t, "a folder beside Hand's", get(t, h, "/api/v1/doc/owner/notes.md?raw"), "# notes")
+	if href := board.DocHref(home, filepath.Join(home, "missing"), "", "reports/t1/design.md"); href == "" {
+		t.Error("a file has no link while Hand's folder is missing")
+	}
 }
 
 type probe struct {

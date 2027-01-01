@@ -131,6 +131,9 @@ func TestAStopTakesOnlyTheTreeOfItsRoot(t *testing.T) {
 			if (err != nil) != c.fails || c.err != nil && !errors.Is(err, c.err) {
 				t.Fatalf("err = %v, want failure %v", err, c.fails)
 			}
+			if again := secondLook(err, func() error { return nil }); (again != nil) != (c.fails && c.err == nil) {
+				t.Fatalf("a second look that finds nothing makes %v of %v", again, err)
+			}
 			var left []uint32
 			for pid := range f.alive {
 				left = append(left, pid)

@@ -32,7 +32,7 @@ func TestShotsTakeOnlyThisFleetsInbox(t *testing.T) {
 		"[file: " + inbox + "/20261001-120000-5-../../hand.db]",
 		"[file: /etc/passwd]",
 	}, "\n")
-	rest, files := shots(text, home, "")
+	rest, files := shots(text, home, "", "")
 	want := strings.Join([]string{
 		"look",
 		"[image: " + filepath.Join(other, "20261001-120000-2.png") + "]",
@@ -53,7 +53,7 @@ func TestShotsTakeOnlyThisFleetsInbox(t *testing.T) {
 	if a := files[2]; a.Label != "gone.tar.gz" || !a.Missing || a.Kind != "GZ" {
 		t.Fatalf("missing %+v", a)
 	}
-	if rest, files := shots("[image: "+filepath.Join(inbox, "20261001-120000-1.png")+"]\n", home, ""); rest != "" || len(files) != 1 {
+	if rest, files := shots("[image: "+filepath.Join(inbox, "20261001-120000-1.png")+"]\n", home, "", ""); rest != "" || len(files) != 1 {
 		t.Fatalf("only an image: rest %q files %+v", rest, files)
 	}
 }
@@ -88,7 +88,7 @@ func TestShotsReadInlineMarkersAndKeepTheOldLines(t *testing.T) {
 		{"a number out of the grammar stays text", "[image 0: " + p(one) + "] [image 12345: " + p(one) + "]", "[image 0: " + p(one) + "] [image 12345: " + p(one) + "]", nil, nil},
 		{"a path that only starts like the inbox", "[image 1: " + p(one) + "x]", "[image 1: " + p(one) + "x]", nil, nil},
 	} {
-		rest, files := shots(c.text, home, "")
+		rest, files := shots(c.text, home, "", "")
 		if c.rest == "" && len(c.names) == 0 {
 			if len(files) != 0 {
 				t.Errorf("%s: files %+v", c.what, files)
@@ -114,7 +114,7 @@ func TestShotsFindTheInboxWhenTheHomePathHoldsABracket(t *testing.T) {
 	}
 	name := "20261001-120000-1.png"
 	for _, text := range []string{"[image: " + filepath.Join(inbox, name) + "]", "see [image 1: " + filepath.Join(inbox, name) + "] here"} {
-		if _, files := shots(text, home, ""); len(files) != 1 || files[0].Name != name || files[0].N != 1 {
+		if _, files := shots(text, home, "", ""); len(files) != 1 || files[0].Name != name || files[0].N != 1 {
 			t.Errorf("%q: files %+v", text, files)
 		}
 	}

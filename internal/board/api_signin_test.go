@@ -178,6 +178,35 @@ func TestAnAccountIsNotRemovedWhileItsSignInStarts(t *testing.T) {
 	}
 }
 
+func TestAnotherFleetDoesNotRemoveAnAccountThatSignsIn(t *testing.T) {
+	s, other := newSignInRig(t), newSignInRig(t)
+	other.fx.options.Harness.Getenv = s.fx.options.Harness.Getenv
+	other.h = other.fx.handler()
+	remove := func(from *signInRig) *httptest.ResponseRecorder {
+		return apiPostRaw(t, from.h, loginsPath+"remove", `{"harness":"claude","account":"work"}`, token, true)
+	}
+	refused := func(from *signInRig, when string) {
+		t.Helper()
+		if e := testAPIError(t, remove(from), http.StatusConflict, "conflict"); !strings.Contains(e.Message, "is being signed in") {
+			t.Errorf("a removal %s: %q", when, e.Message)
+		}
+	}
+	first := s.start(t)
+	refused(other, "while the first fleet signs in")
+	second := other.start(t)
+	if rec := s.post(t, "/stop", map[string]string{"id": first.ID}); rec.Code != http.StatusOK {
+		t.Fatalf("stop = %d: %s", rec.Code, rec.Body)
+	}
+	refused(s, "while the second fleet still signs in")
+	_ = other.terms[0].Close()
+	if now := other.after(t, second.Revision); now.Running {
+		t.Fatal("the program of the second fleet still runs")
+	}
+	if rec := remove(s); rec.Code != http.StatusOK {
+		t.Errorf("a removal after both sign-ins: %d %s", rec.Code, rec.Body)
+	}
+}
+
 func TestAPISignInRefuses(t *testing.T) {
 	s := newSignInRig(t)
 	id := s.start(t).ID
@@ -204,6 +233,9 @@ func TestAPISignInRefuses(t *testing.T) {
 				t.Errorf("message = %q, want %q", e.Message, c.want)
 			}
 		})
+	}
+	if marks, err := filepath.Glob(filepath.Join(s.root, "*gone*")); err != nil || len(marks) != 0 {
+		t.Errorf("the unlisted account left %q, %v", marks, err)
 	}
 	if got := s.terms[0].got; len(got) != 0 {
 		t.Errorf("refused input reached the program: %q", got)

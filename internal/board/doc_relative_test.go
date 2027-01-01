@@ -21,7 +21,7 @@ func TestARelativePathInsideTheFleetLinksToTheViewer(t *testing.T) {
 		"reports/..":                 "",
 		"../" + "elsewhere.md":       "",
 	} {
-		if got := board.DocHref(home, "", rel); got != want {
+		if got := board.DocHref(home, "", "", rel); got != want {
 			t.Errorf("DocHref(%q) = %q, want %q", rel, got, want)
 		}
 	}
@@ -29,7 +29,7 @@ func TestARelativePathInsideTheFleetLinksToTheViewer(t *testing.T) {
 
 func TestARelativePathInAChatMessageLinksOnlyWhenItExists(t *testing.T) {
 	home := fleetFolder(t, map[string]string{"reports/some/file.md": design})
-	local := func(p string) string { return board.DocHref(home, "", p) }
+	local := func(p string) string { return board.DocHref(home, "", "", p) }
 	got := string(markdown.Render("read `reports/some/file.md` not `reports/some/gone.md` or reports/some/file.md", local))
 	want := `<p>read <a class="path" href="/doc/reports/some/file.md" target="_blank" rel="noopener"><code>reports/some/file.md</code></a> not <code>reports/some/gone.md</code> or reports/some/file.md</p>`
 	if got != want {
@@ -46,11 +46,11 @@ func TestARelativePathToHandsOwnFilesGivesNoLink(t *testing.T) {
 		"reports/t1/design.md": design,
 	})
 	for _, rel := range []string{"hand.db", "board.token", "AGENTS.md", ".env", "reports/.secret/key", "reports/t1/.draft.md", ".git/config", "projects/app/README.md", "projects/app", "luvus/server.pid", "luvus/", "locks/t1.lock", "backups/hand.db.20261101T010203", "cache/models/codex.json", "Projects/app/README.md", "LUVUS/x", "./projects/app/README.md", "reports/../projects/app/README.md"} {
-		if got := board.DocHref(home, "", rel); got != "" {
+		if got := board.DocHref(home, "", "", rel); got != "" {
 			t.Errorf("DocHref(%q) = %q, want no link", rel, got)
 		}
 	}
-	if board.DocHref(home, "", "reports/t1/design.md") == "" {
+	if board.DocHref(home, "", "", "reports/t1/design.md") == "" {
 		t.Error("the control path is not linked")
 	}
 }

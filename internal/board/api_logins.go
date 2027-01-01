@@ -323,8 +323,10 @@ func (b *Board) apiLoginRemove(w http.ResponseWriter, r *http.Request) {
 	reply := apiReply{receipt: label + " is removed; its folder stays"}
 	var away []string
 	unused := func(a harness.Account) error {
-		if b.signIns.uses(a) {
-			return fmt.Errorf("%w: %s is being signed in; cancel the sign-in first, or try again when it has started", state.ErrConflict, label)
+		if held, err := harness.SignInHeld(getenv, a); err != nil {
+			return err
+		} else if held {
+			return fmt.Errorf("%w: %s is being signed in by this fleet or another one; cancel that sign-in first, or try again when it has started", state.ErrConflict, label)
 		}
 		fleets, gone, err := b.accountFleets(ctx)
 		if err != nil {

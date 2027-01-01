@@ -160,7 +160,7 @@ func (s *signIns) stop(c luvus.Client, t luvus.Terminal) error {
 	}
 	server := c.StopServer(context.Background(), dir, stopRoot)
 	if stopped != nil && t.Root.PID != 0 {
-		stopped = stopGroup(t.Root.PID, t.Root.StartMarker)
+		stopped = secondLook(stopped, func() error { return stopGroup(t.Root.PID, t.Root.StartMarker) })
 	}
 	return errors.Join(stopped, server)
 }

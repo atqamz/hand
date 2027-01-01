@@ -90,7 +90,7 @@ func (c ctxReader) Read(p []byte) (int, error) {
 func (b *Board) apiDoc(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	ranged := q.Has("from") || q.Has("lines")
-	root, real, f, fi, err := openDoc(b.o.Home, r.PathValue("path"))
+	root, real, f, fi, err := openDoc(b.o.Home, b.o.Root, r.PathValue("path"))
 	if err != nil {
 		status, msg := docRefusal(err)
 		b.apiFail(w, status, apiCode(status), msg)

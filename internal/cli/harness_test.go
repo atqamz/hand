@@ -250,6 +250,8 @@ func ocapiMain(args []string) int {
 			return 0
 		}
 		fmt.Print(`{"data":[]}`)
+	case len(args) > 1 && args[0] == "session" && args[1] == "export":
+		fmt.Print(`{"messages":[]}`)
 	default:
 		time.Sleep(5 * time.Minute)
 	}
