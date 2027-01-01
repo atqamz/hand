@@ -346,7 +346,7 @@ func (s *Store) applyNoted(ctx context.Context, tx *sql.Tx, r Runner, a Attempt,
 	case "unsent":
 		kind, detail = "order.failed", "send reminder: "+detail
 	case "limited":
-		if detail = cutStamp(detail); !until.IsZero() {
+		if detail = strings.TrimSpace(cutStamp(" " + detail)); !until.IsZero() {
 			detail += " (~" + until.UTC().Format(time.RFC3339) + ")"
 		}
 	case "reset":
