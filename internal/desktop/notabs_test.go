@@ -3,7 +3,7 @@ package desktop_test
 import "testing"
 
 func TestNoSectionTabsWhileNoFleetIsOpen(t *testing.T) {
-	sections := []string{"Skills", "Alerts", "Conversation", "Companion"}
+	sections := []string{"Skills", "Alerts", "Conversation", "Companion", "Accounts"}
 	t.Run("zero fleets", func(t *testing.T) {
 		_, tt := zeroFleetApp(t, noFleets, &newFleetSpy{})
 		mustText(t, tt, "No fleet on this computer yet.")

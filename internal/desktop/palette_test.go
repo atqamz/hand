@@ -279,7 +279,7 @@ func TestTheEmptyBoxFitsTheMinimumWindow(t *testing.T) {
 		t.Fatalf("go-to panel %v is outside the 1100x480 window", panel)
 	}
 	labels := []string{
-		"Page Chat", "Page Tasks", "Page Skills", "Page Alerts", "Page Conversation", "Page Companion",
+		"Page Chat", "Page Tasks", "Page Skills", "Page Alerts", "Page Conversation", "Page Accounts", "Page Companion",
 		"Action Refresh now", "Action Refresh models", "Action Notify when a screen is blocked (on)",
 		"Action Keyboard shortcuts", "Action New fleet", "Action Connect remote fleet",
 	}
@@ -427,7 +427,7 @@ func TestTheEmptyBoxScrollsTheSelectedRowIntoView(t *testing.T) {
 	})
 	tt := sized(t, app, 1100, 480, false)
 	openGoTo(t, tt)
-	for range 11 {
+	for range 12 {
 		tt.Key(0, ui.KeyDown)
 		tt.Frame()
 	}
@@ -483,6 +483,7 @@ func TestEachHeaderTabOpensItsPage(t *testing.T) {
 		{"Skills", desktop.SkillsScreen},
 		{"Alerts", desktop.AlertsScreen},
 		{"Conversation", desktop.HistoryScreen},
+		{"Accounts", desktop.AccountsScreen},
 		{"Companion", desktop.PhoneScreen},
 		{"Chat", desktop.BoardScreen},
 	}

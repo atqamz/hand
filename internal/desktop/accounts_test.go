@@ -84,9 +84,8 @@ func accountsPage(t *testing.T, f *fixture, dark bool) (*desktop.App, *ui.Tester
 	t.Helper()
 	app := newApp(t, f)
 	tt := darkTester(app, dark)
-	app.Show(desktop.SkillsScreen)
+	app.Show(desktop.AccountsScreen)
 	tt.Frame()
-	step(t, tt, "Accounts")
 	return app, tt
 }
 
@@ -415,7 +414,7 @@ func TestScenesAccounts(t *testing.T) {
 				}
 				app := newApp(t, f)
 				tt := sized(t, app, s.width, s.height, dark)
-				app.ShowAccounts()
+				app.Show(desktop.AccountsScreen)
 				tt.Frame()
 				if !s.fault {
 					step(t, tt, spareOff)

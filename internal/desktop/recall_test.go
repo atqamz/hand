@@ -216,6 +216,7 @@ func TestTheMarkStaysUntilEveryKeptPartIsRead(t *testing.T) {
 		{"Alerts", desktop.AlertsScreen},
 		{"Conversation", desktop.HistoryScreen},
 		{"Companion", desktop.PhoneScreen},
+		{"Accounts", desktop.AccountsScreen},
 	} {
 		cases = append(cases,
 			markCase{name: "a message on " + page.name + " before its load ends", act: func(_ *fixture, app *desktop.App) {

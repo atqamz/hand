@@ -85,6 +85,7 @@ type ReadModel interface {
 	SecretsRun(ctx context.Context, fleet string, ch SecretChange) (SecretList, error)
 	Accounts(ctx context.Context, fleet string) (Accounts, error)
 	AccountsRun(ctx context.Context, fleet string, ch AccountChange) (Accounts, error)
+	Logins(ctx context.Context, fleet string) (Logins, error)
 	SecretCard(ctx context.Context, fleet, ref string, value Secret) (Answered, error)
 	GC(ctx context.Context, fleet, age string) (GC, error)
 	GCRemove(ctx context.Context, fleet string, req GCRequest) (GCRemoved, error)
@@ -639,7 +640,7 @@ func (c *HTTPClient) pollRead(ctx context.Context, fleet, token, path string, rc
 
 func pollPath(screen Screen, ref string) string {
 	switch screen {
-	case TasksScreen, SkillsScreen, DocScreen, HistoryScreen, PhoneScreen:
+	case TasksScreen, SkillsScreen, DocScreen, HistoryScreen, PhoneScreen, AccountsScreen:
 		return ""
 	case TaskScreen:
 		return "/task/" + url.PathEscape(ref)

@@ -84,7 +84,7 @@ Write `~/.secondhand/budget.json` (`$SECONDHAND_HOME/budget.json` when you set i
 
 The number is the percent of the week that each workday opens, above 0 and at most 100. Delete the entry to set no share. Without the file nothing changes.
 
-You can also set it in the Hand window on the host: open Skills, then Accounts, enter the percent beside the account and press Save, or press Turn off. The window writes the same file, for every fleet of this machine. A number that Hand refuses, or a file with a fault, changes nothing, and the window says why. A paired phone or a window paired to another host cannot change it.
+You can also set it in the Hand window on the host: open Accounts, enter the percent beside the account and press Save, or press Turn off. The window writes the same file, for every fleet of this machine. A number that Hand refuses, or a file with a fault, changes nothing, and the window says why. A paired phone or a window paired to another host cannot change it.
 
 `default` is one name for the whole machine, so list in `accounts.json` each folder that a shell sets with `CLAUDE_CONFIG_DIR`: the numbers of two unlisted folders mix in `default`.
 
@@ -128,7 +128,7 @@ hand account spare claude side      # turn it on for this fleet
 hand account spare claude --clear   # turn it off
 ```
 
-A spare is a second Claude account that a new worker or [reader](vocabulary.md#reader) starts on while the fleet's own account is held at your share. It is off until you set it, for each fleet by itself, and `hand account` shows it as `spare`. The Accounts view of the Hand window on the host sets it too, and asks you to confirm before it turns one on. It is `default` or a name of `accounts.json`, never the fleet's own account: the one of `hand account default`, else `default`.
+A spare is a second Claude account that a new worker or [reader](vocabulary.md#reader) starts on while the fleet's own account is held at your share. It is off until you set it, for each fleet by itself, and `hand account` shows it as `spare`. The Accounts page of the Hand window on the host sets it too, and asks you to confirm before it turns one on. It is `default` or a name of `accounts.json`, never the fleet's own account: the one of `hand account default`, else `default`.
 
 **What it sends where.** The brief, the code that the worker reads and all it writes go to the subscription of the spare. Do not set a personal account as the spare of a fleet that holds company text. The worker also reads the instructions, settings and hooks in the folder of the spare, not those of your own account (see [Fill a new Claude folder](#fill-a-new-claude-folder)).
 
