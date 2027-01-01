@@ -36,6 +36,8 @@ const (
 	ReportWait  = 8 * time.Second
 
 	OrderExpiry = 24 * time.Hour
+
+	AccountsExpiry = 30 * time.Second
 )
 
 const (

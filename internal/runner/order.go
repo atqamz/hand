@@ -43,8 +43,9 @@ type AttemptOrder struct {
 }
 
 type Answer struct {
-	Output string `json:"output,omitempty"`
-	Error  string `json:"error,omitempty"`
+	Output  string `json:"output,omitempty"`
+	Error   string `json:"error,omitempty"`
+	Unknown bool   `json:"unknown,omitempty"`
 }
 
 var scpRemote = regexp.MustCompile(`^(?:[^/@]*@)?([^/:]{2,}):(.*)$`)

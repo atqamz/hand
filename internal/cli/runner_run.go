@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/atqamz/hand/internal/board"
 	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/flock"
 	"github.com/atqamz/hand/internal/gitcfg"
@@ -208,9 +209,12 @@ func (c *runnerCache) Order(ctx context.Context, o runnerpkg.OrderGiven) (result
 		}
 		var ans runnerpkg.Answer
 		var items []state.RunnerItem
-		if !fresh && o.Kind == "attempt.send" {
+		switch {
+		case !fresh && o.Kind == "attempt.send":
 			ans.Error = "the runner stopped while it sent this text, so it may or may not have arrived; check with `hand attempt read` before you send it again"
-		} else {
+		case !fresh && (o.Kind == "accounts.add" || o.Kind == "accounts.remove"):
+			ans.Error, ans.Unknown = "the runner stopped while it changed its accounts", true
+		default:
 			out, say, err := c.execute(ctx, o)
 			ans.Output, items = out, say
 			if err != nil {
@@ -256,6 +260,14 @@ func (c *runnerCache) execute(ctx context.Context, given runnerpkg.OrderGiven) (
 	switch kind {
 	case "ping":
 		fmt.Fprintf(&out, "pong: hand %s\n", buildID())
+	case "accounts.list", "accounts.add", "accounts.remove":
+		if given.Age > runnerpkg.AccountsExpiry {
+			err = fmt.Errorf("this took %d seconds to arrive and an order for the accounts is taken for %d; it was not run, so try again", int(given.Age.Seconds()), int(runnerpkg.AccountsExpiry.Seconds()))
+			break
+		}
+		var answer string
+		answer, err = board.MachineLogins{Getenv: r.env.Getenv, Logins: r.logins, SignOut: r.signOut}.Order(ctx, kind, body)
+		out.WriteString(answer)
 	case "attempt.start":
 		items, err = c.start(ctx, r, given)
 	case "attempt.read", "attempt.send", "attempt.stop", "attempt.clean":

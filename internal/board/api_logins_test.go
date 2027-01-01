@@ -20,6 +20,7 @@ import (
 	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/flock"
 	"github.com/atqamz/hand/internal/harness"
+	"github.com/atqamz/hand/internal/runner"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -381,6 +382,28 @@ func TestAPILoginsRefusesToAddOrRemove(t *testing.T) {
 			}
 			startOn(t, st, "glaze", "side")
 		}, 409, "of fleet kiln uses claude (side)"},
+		{"a worker of a host that this computer runs for", "remove", removeSide, func(t *testing.T, r accountsRig) {
+			st, home := r.otherFleet(t, "kiln")
+			f, err := st.Fleet(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := st.AddProject(t.Context(), "glaze", t.TempDir(), ""); err != nil {
+				t.Fatal(err)
+			}
+			startOn(t, st, "glaze", "side")
+			_ = st.Close()
+			cache := filepath.Join(runner.Dir(r.root, f.ID), "home")
+			if err := os.MkdirAll(cache, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(filepath.Join(home, "hand.db"), filepath.Join(cache, "hand.db")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(filepath.Join(r.root, "index", f.ID)); err != nil {
+				t.Fatal(err)
+			}
+		}, 409, "uses claude (side); stop it first"},
 		{"a supervisor's account", "remove", removeSide, func(t *testing.T, r accountsRig) {
 			st, _ := r.otherFleet(t, "kiln")
 			if _, err := st.AddSupervisor(t.Context(), state.SupervisorSpec{Harness: "claude", Account: "side", Argv: []string{"claude"}}); err != nil {
