@@ -544,7 +544,7 @@ func TestNothingOfASignInIsKept(t *testing.T) {
 	typeIn(tt, word)
 	f.si.err = nil
 	tt.SetClipboard(code)
-	tt.Key(ui.Ctrl, ui.KeyV)
+	tt.Key(ui.Cmd, ui.KeyV)
 	tt.Frame()
 	mustText(t, tt, secret)
 	wantSteps(t, f, typed(word), pasted(code))
