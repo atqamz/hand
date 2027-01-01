@@ -200,6 +200,21 @@ func TestASignInOnAMachineNamesItAndReadsItsListAgain(t *testing.T) {
 	wantChecks(t, f, 2)
 	mustFocus(t, tt, "More for codex (yard) on attic")
 	mustNotText(t, tt, "Sign in to codex (yard) on attic")
+
+	step(t, tt, "More for codex (yard) on attic", "Sign in again")
+	tt.Frame()
+	f.mu.Lock()
+	f.si.now.Running, f.si.now.Why = false, "made up"
+	f.si.now.Revision++
+	f.mu.Unlock()
+	poll()
+	tt.Frame()
+	tt.Frame()
+	step(t, tt, "Try again")
+	tt.Frame()
+	mustText(t, tt, "Sign in to codex (yard) on attic", "Cancel sign-in")
+	yard := desktop.SignInStep{Harness: "codex", Account: "yard", Machine: "attic"}
+	wantSteps(t, f, yard, desktop.SignInStep{Verb: "/stop", ID: "made-up"}, yard, yard)
 }
 
 func TestAChangeWithoutAnAnswerIsNotCalledRefusedAndTheListIsReadAgain(t *testing.T) {
