@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -110,6 +112,44 @@ func TestAChangeOfTheAccountsKeepsTheRestOfTheFile(t *testing.T) {
 				t.Fatalf("files = %q, want the file and its lock", left)
 			}
 		})
+	}
+}
+
+func TestOnlyAChoiceGoesOnWhereNoLockCanBeMade(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("this user can write everywhere")
+	}
+	for _, locked := range []bool{false, true} {
+		store := t.TempDir()
+		r := writeRig{home: t.TempDir(), root: t.TempDir()}
+		if err := os.WriteFile(filepath.Join(store, AccountsFile), []byte(`{"claude":{"work":"/made/up"}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(store, AccountsFile), r.file()); err != nil {
+			t.Fatal(err)
+		}
+		if locked {
+			if err := os.WriteFile(filepath.Join(store, AccountsFile+".lock"), nil, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Chmod(store, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(store, 0o700) })
+		release, err := HoldAccounts(r.getenv)
+		if err == nil {
+			release()
+		}
+		if locked != errors.Is(err, fs.ErrPermission) || !locked && err != nil {
+			t.Errorf("a choice beside a lock file of somebody else (%t): %v", locked, err)
+		}
+		begun := false
+		begin := func(Account) error { begun = true; return nil }
+		if err := RemoveAccount(r.getenv, "claude", "work", begin, keepAccount); !errors.Is(err, fs.ErrPermission) || begun {
+			t.Errorf("a removal without its lock: %v, begun %t", err, begun)
+		}
 	}
 }
 
