@@ -571,7 +571,9 @@ func TestTheStartFormOffersTheFleetAccountFirstAndSendsTheChosenOne(t *testing.T
 func TestTheStartFormHasNoAccountChoiceWithoutNamedAccounts(t *testing.T) {
 	_, tt := startForm(t)
 	openStart(t, tt, "claude")
-	mustNotText(t, tt, "Account")
+	if slices.Contains(tt.Texts(), "Account") {
+		t.Errorf("an account is offered in %q", tt.Texts())
+	}
 }
 
 func startableModels(lastHarness string) desktop.Models {

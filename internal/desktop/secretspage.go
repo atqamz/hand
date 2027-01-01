@@ -20,7 +20,6 @@ const secretsEvery = 5 * time.Second
 const (
 	skillsTab = iota
 	secretsTab
-	accountsTab
 )
 
 type secretsState struct {
@@ -136,27 +135,18 @@ func (a *App) openSecrets() {
 }
 
 func (a *App) ShowSecrets(on bool) {
-	tab := skillsTab
+	a.skillsTab = skillsTab
 	if on {
-		tab = secretsTab
+		a.skillsTab = secretsTab
 	}
-	a.showSkillsTab(tab)
-}
-
-func (a *App) ShowAccounts() { a.showSkillsTab(accountsTab) }
-
-func (a *App) showSkillsTab(tab int) {
-	a.skillsTab = tab
 	if a.Screen != SkillsScreen {
 		a.Show(SkillsScreen)
 		return
 	}
 	a.clearSecrets()
 	switch {
-	case tab == secretsTab:
+	case on:
 		a.openSecrets()
-	case tab == accountsTab:
-		a.openAccounts()
 	case !a.sk.loaded:
 		a.openSkills()
 	}

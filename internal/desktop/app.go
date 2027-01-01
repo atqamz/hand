@@ -32,10 +32,11 @@ const (
 	AlertsScreen
 	HistoryScreen
 	PhoneScreen
+	AccountsScreen
 )
 
 func isBase(s Screen) bool {
-	return s == BoardScreen || s == TasksScreen || s == SkillsScreen || s == AlertsScreen || s == HistoryScreen || s == PhoneScreen
+	return s == BoardScreen || s == TasksScreen || s == SkillsScreen || s == AlertsScreen || s == HistoryScreen || s == PhoneScreen || s == AccountsScreen
 }
 
 // The auto-refresh intervals: short while the window has keyboard focus,
@@ -176,6 +177,7 @@ type App struct {
 	sec            secretsState
 	skillsTab      int
 	acc            accountsState
+	li             loginsState
 	secretValues   map[string]*string
 	secretSeen     map[string]bool
 	secretAt       secretPlace
@@ -689,6 +691,7 @@ func (a *App) SelectFleet(id string) {
 	a.resetSkills()
 	a.resetSecrets()
 	a.resetAccounts()
+	a.resetLogins()
 	a.resetAlerts()
 	a.resetHistory()
 	a.resetPhone()
@@ -829,14 +832,15 @@ func (a *App) Show(s Screen) {
 		a.openTasks()
 	}
 	if s == SkillsScreen {
-		switch a.skillsTab {
-		case secretsTab:
+		if a.skillsTab == secretsTab {
 			a.openSecrets()
-		case accountsTab:
-			a.openAccounts()
-		default:
+		} else {
 			a.openSkills()
 		}
+	}
+	if s == AccountsScreen {
+		a.openAccounts()
+		a.openLogins()
 	}
 	if s == PhoneScreen {
 		a.openPhone()
@@ -2368,7 +2372,10 @@ func (a *App) polled(gen, load int, fleet string, screen Screen, ref, key string
 	}
 	if a.Fleet.ID == fleet && a.Screen == SkillsScreen {
 		a.pollSecrets()
+	}
+	if a.Fleet.ID == fleet && a.Screen == AccountsScreen {
 		a.pollAccounts()
+		a.pollLogins()
 	}
 	if a.Fleet.ID == fleet && a.Screen == HistoryScreen {
 		if p.TimelineErr != nil && a.hi.loaded && a.hi.stale == "" {

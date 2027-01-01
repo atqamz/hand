@@ -86,7 +86,7 @@ func (a *App) loadAccounts() {
 }
 
 func (a *App) pollAccounts() {
-	if a.skillsTab != accountsTab || a.acc.busy || a.acc.acting != "" {
+	if a.acc.busy || a.acc.acting != "" {
 		return
 	}
 	a.acc.tick++
@@ -171,7 +171,7 @@ func (a *App) runAccounts(key string, change AccountChange) {
 					why += ". Check Accounts for what is set now."
 				}
 			}
-			if !applied && !(here && a.Screen == SkillsScreen && a.skillsTab == accountsTab) {
+			if !applied && !(here && a.Screen == AccountsScreen) {
 				what, done := "The share of "+shareLabel(change.Harness, change.Account), " may not have been changed"
 				if change.Spare {
 					what = "The spare account"
@@ -227,7 +227,6 @@ func (a *App) accountsPage(c *ui.Context, k kit.Colors, p palette) {
 	host := !a.remoteFleet()
 	c.Announce(a.acc.say)
 	a.acc.say = ""
-	ui.Text(c, "Accounts").FontSize(kit.Display.Size).Bold()
 	switch {
 	case a.acc.old:
 		a.emptyCard(c, p, "This host has no accounts page", a.acc.err)
@@ -240,6 +239,7 @@ func (a *App) accountsPage(c *ui.Context, k kit.Colors, p palette) {
 			if kit.Button(c, k, "accounts:retry", "Retry", 100, a.acc.busy) {
 				a.acc.err = ""
 				a.loadAccounts()
+				a.loadLogins()
 			}
 		})
 		return

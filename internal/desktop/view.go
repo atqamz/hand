@@ -341,11 +341,16 @@ func (a *App) sections() []section {
 		{AlertsScreen, kit.NavItem{Key: "page:alerts", Keys: keyPageAlerts.label(a.Apple), Label: "Alerts", Icon: kit.Icon("bell"), Current: cur(AlertsScreen)}},
 		{HistoryScreen, kit.NavItem{Key: "page:chat", Keys: keyPageChat.label(a.Apple), Label: "Conversation", Icon: kit.Icon("list"),
 			Current: cur(HistoryScreen), Dot: a.busy()}},
+		{AccountsScreen, kit.NavItem{Key: "page:accounts", Label: "Accounts", Icon: kit.Icon("person"), Current: cur(AccountsScreen)}},
 	}
 	if !a.remoteFleet() {
 		out = append(out, section{PhoneScreen, kit.NavItem{Key: "page:companion", Keys: keyPageCompanion.label(a.Apple), Label: "Companion", Icon: kit.Icon("phone"), Current: cur(PhoneScreen)}})
 	}
 	return out
+}
+
+func (a *App) onComputer(s Screen) bool {
+	return !a.remoteFleet() && (s == AccountsScreen || s == PhoneScreen)
 }
 
 type navRow func(kit.NavItem) bool
@@ -369,7 +374,7 @@ func (a *App) navPages(c *ui.Context, k kit.Colors, row navRow, picked func()) {
 	}
 	kit.FleetHead(c, k, a.Fleet.ID, fleetName(a.Fleet))
 	for _, s := range a.sections() {
-		if s.screen != PhoneScreen && row(s.item) {
+		if !a.onComputer(s.screen) && row(s.item) {
 			a.goPage(s.screen)
 			picked()
 		}
@@ -380,11 +385,15 @@ func (a *App) navComputer(c *ui.Context, k kit.Colors, row navRow, picked func()
 	if !a.fleetOpen() {
 		return
 	}
+	headed := false
 	for _, s := range a.sections() {
-		if s.screen != PhoneScreen {
+		if !a.onComputer(s.screen) {
 			continue
 		}
-		kit.SectionHead(c, k, "This computer", nil)
+		if !headed {
+			kit.SectionHead(c, k, "This computer", nil)
+			headed = true
+		}
 		if row(s.item) {
 			a.goPage(s.screen)
 			picked()
@@ -817,6 +826,9 @@ func (a *App) middle(c *ui.Context, k kit.Colors, p palette, items []Need) {
 	case PhoneScreen:
 		a.phonePage(c, k, p)
 		return
+	case AccountsScreen:
+		a.accountsScreen(c, k, p)
+		return
 	case HistoryScreen:
 		a.historyPage(c, k, p)
 		return
@@ -855,7 +867,7 @@ func (a *App) notices(c *ui.Context, k kit.Colors, p palette) {
 			a.nextNotice(c, k, area.Bounds().H)
 		}
 	})
-	chat := !slices.Contains([]Screen{TasksScreen, SkillsScreen, AlertsScreen, PhoneScreen, HistoryScreen}, a.underScreen()) &&
+	chat := !slices.Contains([]Screen{TasksScreen, SkillsScreen, AlertsScreen, PhoneScreen, AccountsScreen, HistoryScreen}, a.underScreen()) &&
 		(!a.narrow || a.tab() == tabChat)
 	if chat {
 		_, window := c.Size()

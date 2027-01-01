@@ -30,6 +30,7 @@ type fixture struct {
 	skillsLog      []skillsCall
 	sec            secretFake
 	acc            accountFake
+	li             loginFake
 	gc             desktop.GC
 	gcErr          error
 	gcConflict     bool

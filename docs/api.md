@@ -71,8 +71,8 @@ Every `200` and `304` of a fleet's endpoints carries `X-Hand-Cursor`; a client m
 | `GET /api/v1/alerts` | `Alerts`: the last 7 days of alert receipts, newest first, and the delay stats; see [`Alerts.data`](#alertsdata) | the Android Companion's Alerts screen and the Desktop Alerts page; `/alerts/feed` is not this route |
 | `GET /api/v1/skills[?scope=SCOPE[&project=NAME]]` | `Skills`: each scope's skills with source, ref, commit, latest commit, trust, drift state and the pending diff; see [Skills](#skills) | none yet; `hand skills list` for every scope |
 | `GET /api/v1/mcp` | `MCP`: the fleet's `default` set, the `projects` that have their own, the `sets` in `mcp/`, the `findings` in them and the shared `services` with their state; see [MCP defaults](#mcp-defaults) | none; `hand mcp default` |
-| `GET /api/v1/accounts` | `Accounts`: the Claude accounts with their share per workday, the fleet's own account and its spare; see [Accounts](#accounts) | the Desktop Accounts view |
-| `GET /api/v1/accounts/logins` | `Logins`: the Claude and Codex accounts of this computer, their sign-in status and what uses them; host session only; see [Accounts](#accounts) | none yet; `hand account` |
+| `GET /api/v1/accounts` | `Accounts`: the Claude accounts with their share per workday, the fleet's own account and its spare; see [Accounts](#accounts) | the Desktop Accounts page |
+| `GET /api/v1/accounts/logins` | `Logins`: the Claude and Codex accounts of this computer, their sign-in status and what uses them; host session only; see [Accounts](#accounts) | the Desktop Accounts page; `hand account` |
 | `GET /api/v1/doc/{path}[?page=N]` | `DocFolder` for a folder (entries and pager) or `DocFile` for a file (name, kind, size, time, neighbours); see [Documents](#documents) | the Desktop document viewer; the Android app |
 | `GET /api/v1/doc/{path}?raw` | not an envelope: the file's bytes (see `?raw` below) | the Desktop document viewer and Download |
 | `GET /api/v1/doc/{path}?from=N` or `?lines=M` (either, or both) | `DocWindow`: those lines of a text file and where the next ones start | the viewer's text lines |
@@ -120,7 +120,7 @@ Every `200` and `304` of a fleet's endpoints carries `X-Hand-Cursor`; a client m
 | `POST /api/v1/skills/add` | the same `SkillsRun`, one `added` row; for an `https` source, a `review` row with the new skill's diff first | none yet; `hand skills add` |
 | `POST /api/v1/skills/remove` | the same `SkillsRun`, one `removed` or `refused` row | none yet; `hand skills remove` |
 | `POST /api/v1/mcp/default` | the same `MCP` the GET returns, after the change | none; `hand mcp default` |
-| `POST /api/v1/accounts/share`, `POST /api/v1/accounts/spare` | the same `Accounts` the GET returns, after the change; host session only; see [Accounts](#accounts) | the Desktop Accounts view |
+| `POST /api/v1/accounts/share`, `POST /api/v1/accounts/spare` | the same `Accounts` the GET returns, after the change; host session only; see [Accounts](#accounts) | the Desktop Accounts page |
 | `POST /api/v1/accounts/add`, `POST /api/v1/accounts/remove`, `POST /api/v1/accounts/default` | the same `Logins` the GET returns, after the change; host session only; see [Accounts](#accounts) | none yet; `hand account default` for the last |
 | `POST /api/v1/models/refresh` | the same `Models` the GET returns, after the refresh started | the overflow menu's Refresh models |
 | `POST /api/v1/attempt/{aN}/keys` | the same `AttemptDetail` the GET returns, after the key press | the attempt detail's key buttons |

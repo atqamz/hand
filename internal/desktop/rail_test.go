@@ -19,7 +19,7 @@ const (
 	reportTitle   = "Cookie fixed"
 )
 
-var sections = []desktop.Screen{desktop.TasksScreen, desktop.SkillsScreen, desktop.AlertsScreen, desktop.HistoryScreen, desktop.PhoneScreen}
+var sections = []desktop.Screen{desktop.TasksScreen, desktop.SkillsScreen, desktop.AlertsScreen, desktop.HistoryScreen, desktop.PhoneScreen, desktop.AccountsScreen}
 
 func reportAged(ref string, ago time.Duration) desktop.Need {
 	return desktop.Need{
