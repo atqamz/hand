@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -100,7 +101,8 @@ func TestAChangeOfTheAccountsKeepsTheRestOfTheFile(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || strings.Join(strings.Fields(got), "") != fill(c.want) {
+			var flat bytes.Buffer
+			if err != nil || json.Compact(&flat, []byte(got)) != nil || flat.String() != fill(c.want) {
 				t.Fatalf("err %v, file %s, want %s", err, got, fill(c.want))
 			}
 			left, _ := filepath.Glob(r.file() + "*")
@@ -144,26 +146,30 @@ func TestTheChosenDefaultLoginIsNotRemoved(t *testing.T) {
 	if os.Symlink(folder, link) == nil {
 		named = append(named, link)
 	}
-	for harness, variable := range accountVars {
+	for _, harness := range []string{"claude", "codex"} {
 		file, err := json.Marshal(map[string]map[string]string{harness: {"work": folder, "side": t.TempDir()}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, login := range named {
-			r := writeRig{t.TempDir(), t.TempDir(), login, login}
-			if err := os.WriteFile(r.file(), file, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			getenv, _ := DefaultEnv(r.getenv, func() []string { return nil })
-			err := RemoveAccount(getenv, harness, "work", keepAccount, func(Account) error {
-				t.Error("the removal went on")
-				return nil
-			})
-			if !errors.Is(err, state.ErrConflict) || !strings.Contains(err.Error(), variable+" names the folder of "+state.AccountLabel(harness, "work")) || r.text(t) != string(file) {
-				t.Errorf("%s=%s: err %v, file %s", variable, login, err, r.text(t))
-			}
-			if err := RemoveAccount(getenv, harness, "side", keepAccount, keepAccount); err != nil {
-				t.Errorf("another account: %v", err)
+			for variable, r := range map[string]writeRig{
+				"CLAUDE_CONFIG_DIR": {home: t.TempDir(), root: t.TempDir(), claude: login},
+				"CODEX_HOME":        {home: t.TempDir(), root: t.TempDir(), codex: login},
+			} {
+				if err := os.WriteFile(r.file(), file, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				getenv, _ := DefaultEnv(r.getenv, func() []string { return nil })
+				err := RemoveAccount(getenv, harness, "work", keepAccount, func(Account) error {
+					t.Error("the removal went on")
+					return nil
+				})
+				if !errors.Is(err, state.ErrConflict) || !strings.Contains(err.Error(), variable+" names the folder of "+state.AccountLabel(harness, "work")) || r.text(t) != string(file) {
+					t.Errorf("%s=%s: err %v, file %s", variable, login, err, r.text(t))
+				}
+				if err := RemoveAccount(getenv, harness, "side", keepAccount, keepAccount); err != nil {
+					t.Errorf("another account: %v", err)
+				}
 			}
 		}
 	}

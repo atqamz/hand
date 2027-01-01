@@ -72,8 +72,10 @@ func AddAccount(getenv func(string) string, harness, name string) (Account, erro
 func RemoveAccount(getenv func(string) string, harness, name string, before, after func(Account) error) error {
 	var removed Account
 	unnamed := func(a Account) error {
-		if used := getenv(accountVars[harness]); used != "" && SameFolder(a.Folder, used) {
-			return fmt.Errorf("%w: %s names the folder of %s, so the folder would become the default login; start the Board without that variable first", state.ErrConflict, accountVars[harness], state.AccountLabel(harness, name))
+		for _, h := range []string{"claude", "codex"} {
+			if used := getenv(accountVars[h]); used != "" && SameFolder(a.Folder, used) {
+				return fmt.Errorf("%w: %s names the folder of %s, so the folder would become the default login; start the Board without that variable first", state.ErrConflict, accountVars[h], state.AccountLabel(harness, name))
+			}
 		}
 		return after(a)
 	}
