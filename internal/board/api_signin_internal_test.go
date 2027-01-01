@@ -120,7 +120,8 @@ func TestASignInEndsByItself(t *testing.T) {
 
 func TestAPrintedSignInHidesItsTexts(t *testing.T) {
 	const mark = "M4RK"
-	for _, v := range []any{APISignIn{Screen: mark}, APISignIns{&APISignIn{Screen: mark}}.SignIn, apiSignInBody{Text: mark, Paste: mark}, hiddenText(mark)} {
+	for _, v := range []any{APISignIn{Screen: mark}, APISignIns{&APISignIn{Screen: mark}}.SignIn, apiSignInBody{Text: mark, Paste: mark}, hiddenText(mark),
+		machineSignInScreen{APISignIn: APISignIn{Screen: mark}}, machineSignInStep{apiSignInBody: apiSignInBody{Text: mark, Paste: mark}}} {
 		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x"} {
 			if out := fmt.Sprintf(verb, v); strings.Contains(out, mark) || strings.Contains(out, fmt.Sprintf("%x", mark)) {
 				t.Errorf("%s of %T shows the text", verb, v)

@@ -27,6 +27,10 @@ const (
 	signInEvery  = 3 * time.Second
 	signInPoll   = 20 * time.Second
 	signInNoText = "the program did not take that; look at its screen"
+
+	signInStopped = "the sign-in was stopped"
+	signInOld     = "the sign-in was open for 15 minutes, so Hand closed it"
+	signInUnseen  = "no window showed the sign-in for 2 minutes, so Hand closed it"
 )
 
 var signInKeys = []string{"enter", "escape", "tab", "backtab", "up", "down", "left", "right", "home", "end", "backspace", "delete", "pageup", "pagedown"}
@@ -45,6 +49,7 @@ type APISignIns struct {
 
 type APISignIn struct {
 	ID       string        `json:"id"`
+	Machine  string        `json:"machine,omitempty"`
 	Harness  string        `json:"harness"`
 	Account  string        `json:"account"`
 	Running  bool          `json:"running"`
@@ -77,6 +82,8 @@ type signIns struct {
 	starting sync.Mutex
 	mu       sync.Mutex
 	live     *signIn
+	far      *machineSignIn
+	streams  sync.Map
 }
 
 type signIn struct {
@@ -132,26 +139,31 @@ func (s *signIn) present() {
 }
 
 func (b *Board) startSignIn(a harness.Account, id string, t SignInTerminal, release func()) *signIn {
-	parent := b.o.Lifetime
+	forget := b.logins.states.forget
+	return openSignIn(b.o.Lifetime, APISignIn{ID: id, Harness: a.Harness, Account: a.Name}, a, t, func() { forget(); release() }, func(ctx context.Context, s *signIn) string {
+		return watchSignIn(ctx, s, b.o.Logins, forget)
+	})
+}
+
+func openSignIn(parent context.Context, now APISignIn, a harness.Account, t SignInTerminal, release func(), watch func(context.Context, *signIn) string) *signIn {
 	if parent == nil {
 		parent = context.Background()
 	}
 	ctx, cancel := context.WithCancel(parent)
-	s := &signIn{id: id, account: a, terminal: t, cancel: cancel, release: release, seen: make(chan struct{}, 1), done: make(chan struct{}), changed: make(chan struct{})}
-	s.now = APISignIn{ID: id, Harness: a.Harness, Account: a.Name, Running: true, Revision: 1}
+	s := &signIn{id: now.ID, account: a, terminal: t, cancel: cancel, release: release, seen: make(chan struct{}, 1), done: make(chan struct{}), changed: make(chan struct{}), now: now}
+	s.now.Running, s.now.Revision = true, 1
 	go func() {
 		defer close(s.done)
 		defer cancel()
-		why := b.watchSignIn(ctx, s)
+		why := watch(ctx, s)
 		s.left = t.Close()
-		b.logins.states.forget()
 		release()
 		s.update(func(v *APISignIn) { v.Running, v.Why, v.Screen, v.Cursor = false, why, "", nil })
 	}()
 	return s
 }
 
-func (b *Board) watchSignIn(ctx context.Context, s *signIn) string {
+func watchSignIn(ctx context.Context, s *signIn, logins func(context.Context, []harness.Account) []LoginState, forget func()) string {
 	most, idle := time.NewTimer(SignInMost), time.NewTimer(signInIdle)
 	defer most.Stop()
 	defer idle.Stop()
@@ -167,10 +179,10 @@ func (b *Board) watchSignIn(ctx context.Context, s *signIn) string {
 		}
 	}()
 	status := func() string {
-		if b.o.Logins == nil {
+		if logins == nil {
 			return ""
 		}
-		states := b.o.Logins(ctx, []harness.Account{s.account})
+		states := logins(ctx, []harness.Account{s.account})
 		if len(states) != 1 {
 			return ""
 		}
@@ -184,17 +196,17 @@ func (b *Board) watchSignIn(ctx context.Context, s *signIn) string {
 	}
 	arrived := func() {
 		check.Stop()
-		b.logins.states.forget()
+		forget()
 		s.update(func(v *APISignIn) { v.SignedIn = true })
 	}
 	for {
 		select {
 		case <-ctx.Done():
-			return "the sign-in was stopped"
+			return signInStopped
 		case <-most.C:
-			return "the sign-in was open for 15 minutes, so Hand closed it"
+			return signInOld
 		case <-idle.C:
-			return "no window showed the sign-in for 2 minutes, so Hand closed it"
+			return signInUnseen
 		case <-s.seen:
 			idle.Reset(signInIdle)
 		case <-check.C:
@@ -344,8 +356,8 @@ func (b *Board) apiSignIn(w http.ResponseWriter, r *http.Request) {
 }
 
 func (b *Board) apiSignInStart(w http.ResponseWriter, r *http.Request) {
-	const want = `send one JSON object like {"harness": "claude", "account": "work"}`
-	var in apiLoginBody
+	const want = `send one JSON object like {"harness": "claude", "account": "work"}, and "machine" for a paired second machine`
+	var in apiMachineLoginBody
 	if !b.apiSignInControl(w, r) || !b.apiObjectStrict(w, r, &in, want, true) {
 		return
 	}
@@ -353,13 +365,20 @@ func (b *Board) apiSignInStart(w http.ResponseWriter, r *http.Request) {
 		b.apiFail(w, http.StatusBadRequest, "bad_request", want)
 		return
 	}
-	label := state.AccountLabel(in.Harness, in.Account)
+	label := signInLabel(in.Machine, in.Harness, in.Account)
 	if !b.signIns.starting.TryLock() {
 		b.apiFail(w, http.StatusConflict, "conflict", "a sign-in is starting; try again in a moment")
 		return
 	}
 	defer b.signIns.starting.Unlock()
-	account, release, err := harness.HoldSignIn(b.o.Harness.Getenv, in.Harness, in.Account)
+	account, release := harness.Account{Harness: in.Harness, Name: in.Account}, func() {}
+	var rn state.Runner
+	var err error
+	if in.Machine == "" {
+		account, release, err = harness.HoldSignIn(b.o.Harness.Getenv, in.Harness, in.Account)
+	} else {
+		rn, err = b.machineReady(r.Context(), in.Machine)
+	}
 	if errors.Is(err, state.ErrNotFound) {
 		b.apiFail(w, http.StatusNotFound, "not_found", accountFault(err))
 		return
@@ -381,24 +400,39 @@ func (b *Board) apiSignInStart(w http.ResponseWriter, r *http.Request) {
 		case !now.Running:
 			live.cancel()
 			<-live.done
-		case live.account == account:
+		case live.account == account && now.Machine == in.Machine:
 			live.present()
 			b.apiSignInReply(w, r.Context(), live)
 			return
 		default:
-			b.apiFail(w, http.StatusConflict, "conflict", state.AccountLabel(now.Harness, now.Account)+" is being signed in; finish or cancel that first")
+			b.apiFail(w, http.StatusConflict, "conflict", signInLabel(now.Machine, now.Harness, now.Account)+" is being signed in; finish or cancel that first")
 			return
 		}
 	}
-	t, err := b.o.SignIn(context.WithoutCancel(r.Context()), account)
+	var s *signIn
+	if in.Machine == "" {
+		var t SignInTerminal
+		if t, err = b.o.SignIn(context.WithoutCancel(r.Context()), account); err == nil {
+			s = b.startSignIn(account, rand.Text(), t, release)
+		}
+	} else {
+		s, err = b.startMachineSignIn(context.WithoutCancel(r.Context()), rn, account)
+	}
 	if err != nil {
 		b.apiFail(w, http.StatusConflict, "conflict", "the sign-in of "+label+" did not start: "+accountFault(err))
 		return
 	}
-	s := b.startSignIn(account, rand.Text(), t, release)
 	started = true
 	b.signIns.swap(live, s)
 	b.apiSignInReply(w, r.Context(), s)
+}
+
+func signInLabel(machine, harnessName, account string) string {
+	label := state.AccountLabel(harnessName, account)
+	if machine != "" {
+		label += " on " + machine
+	}
+	return label
 }
 
 func (b *Board) signInNamed(w http.ResponseWriter, id string) *signIn {
@@ -410,19 +444,38 @@ func (b *Board) signInNamed(w http.ResponseWriter, id string) *signIn {
 	return s
 }
 
-func (b *Board) apiSignInInput(w http.ResponseWriter, r *http.Request) {
-	const want = `send one JSON object like {"id": ID, "text": "a"}, with "paste" or "key" in place of "text"`
-	var in apiSignInBody
-	if !b.apiSignInControl(w, r) || !b.apiObjectStrict(w, r, &in, want, true) {
-		return
-	}
+func (in apiSignInBody) one() bool {
 	given := 0
 	for _, one := range []string{string(in.Text), string(in.Paste), in.Key} {
 		if one != "" {
 			given++
 		}
 	}
-	if given != 1 || in.Key != "" && !slices.Contains(signInKeys, in.Key) {
+	return given == 1 && (in.Key == "" || slices.Contains(signInKeys, in.Key))
+}
+
+func (s *signIn) give(ctx context.Context, in apiSignInBody) error {
+	s.typing.Lock()
+	defer s.typing.Unlock()
+	switch {
+	case in.Text != "":
+		return s.terminal.Type(ctx, string(in.Text))
+	case in.Key != "":
+		return s.terminal.Key(ctx, in.Key)
+	}
+	if text := signInPaste(in.Paste); text != "" {
+		return s.terminal.Paste(ctx, text)
+	}
+	return nil
+}
+
+func (b *Board) apiSignInInput(w http.ResponseWriter, r *http.Request) {
+	const want = `send one JSON object like {"id": ID, "text": "a"}, with "paste" or "key" in place of "text"`
+	var in apiSignInBody
+	if !b.apiSignInControl(w, r) || !b.apiObjectStrict(w, r, &in, want, true) {
+		return
+	}
+	if !in.one() {
 		b.apiFail(w, http.StatusBadRequest, "bad_request", want)
 		return
 	}
@@ -431,20 +484,7 @@ func (b *Board) apiSignInInput(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.present()
-	s.typing.Lock()
-	defer s.typing.Unlock()
-	var err error
-	switch {
-	case in.Text != "":
-		err = s.terminal.Type(r.Context(), string(in.Text))
-	case in.Key != "":
-		err = s.terminal.Key(r.Context(), in.Key)
-	default:
-		if text := signInPaste(in.Paste); text != "" {
-			err = s.terminal.Paste(r.Context(), text)
-		}
-	}
-	if err != nil {
+	if s.give(r.Context(), in) != nil {
 		b.apiFail(w, http.StatusConflict, "conflict", signInNoText)
 		return
 	}

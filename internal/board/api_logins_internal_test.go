@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,12 +24,21 @@ func TestOnlyTheHostReachesTheAccountsOfTheComputer(t *testing.T) {
 	runner := rig.paired(t, "laptop")
 	walked := 0
 	for _, rt := range apiRoutes {
-		if !strings.HasPrefix(rt.path, "/accounts/") {
+		far := strings.HasPrefix(rt.path, "/runner/sign-in/")
+		if !far && !strings.HasPrefix(rt.path, "/accounts/") {
 			continue
 		}
 		walked++
 		call := runnerCall{method: rt.method, path: apiPrefix + rt.path, body: "{}", peer: rig.peer, cookie: phone, csrf: rig.b.deviceCSRF(secret)}
 		rec := rig.do(call)
+		if far {
+			for who, rec := range map[string]*httptest.ResponseRecorder{"a phone": rec, "the host": rig.do(runnerCall{method: rt.method, path: call.path, body: "{}", host: true}), "nobody": rig.do(runnerCall{method: rt.method, path: call.path, body: "{}"})} {
+				if rec.Code != http.StatusUnauthorized && rec.Code != http.StatusForbidden {
+					t.Errorf("%s on %s %s = %d: %s", who, rt.method, rt.path, rec.Code, rec.Body)
+				}
+			}
+			continue
+		}
 		if code := errCode(t, rec, http.StatusForbidden); code != "forbidden" || !strings.Contains(rec.Body.String(), "a paired Companion cannot") {
 			t.Errorf("a phone on %s %s = %s", rt.method, rt.path, rec.Body)
 		}
@@ -37,7 +47,7 @@ func TestOnlyTheHostReachesTheAccountsOfTheComputer(t *testing.T) {
 			t.Errorf("a runner on %s %s = %d: %s", rt.method, rt.path, rec.Code, rec.Body)
 		}
 	}
-	if walked < 11 {
+	if walked < 14 {
 		t.Fatalf("%d routes walked", walked)
 	}
 }

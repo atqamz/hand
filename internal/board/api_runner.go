@@ -560,6 +560,9 @@ func (b *Board) apiRunnerOrders(w http.ResponseWriter, r *http.Request) {
 	}
 	tick := time.NewTicker(b.o.Tick)
 	defer tick.Stop()
+	signIns := make(chan string, 1)
+	b.signIns.streams.Store(rs.Runner.ID, signIns)
+	defer b.signIns.streams.CompareAndDelete(rs.Runner.ID, signIns)
 	sent := map[int64]bool{}
 	wrote := time.Now()
 	for {
@@ -595,6 +598,11 @@ func (b *Board) apiRunnerOrders(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-ctx.Done():
 			return
+		case id := <-signIns:
+			if write("sign-in", machineSignInID{id}) != nil {
+				return
+			}
+			wrote = time.Now()
 		case <-tick.C:
 		}
 	}

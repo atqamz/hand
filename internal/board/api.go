@@ -83,6 +83,9 @@ var apiRoutes = []apiRoute{
 	{http.MethodPost, "/runner/batch", func(b *Board) http.HandlerFunc { return b.apiRunnerBatch }},
 	{http.MethodPost, "/runner/file", func(b *Board) http.HandlerFunc { return b.apiRunnerFile }},
 	{http.MethodPost, "/runner/orders/{id}/result", func(b *Board) http.HandlerFunc { return b.apiRunnerResult }},
+	{http.MethodPost, "/runner/sign-in/open", func(b *Board) http.HandlerFunc { return b.apiRunnerSignInOpen }},
+	{http.MethodPost, "/runner/sign-in/screen", func(b *Board) http.HandlerFunc { return b.apiRunnerSignInScreen }},
+	{http.MethodPost, "/runner/sign-in/input", func(b *Board) http.HandlerFunc { return b.apiRunnerSignInInput }},
 	{http.MethodPost, "/runners/link", func(b *Board) http.HandlerFunc { return b.apiRunnersLink }},
 	{http.MethodPost, "/inbox", func(b *Board) http.HandlerFunc { return b.apiInboxUpload }},
 	{http.MethodPost, "/phone/app", func(b *Board) http.HandlerFunc { return b.apiPhoneApp }},
@@ -1219,8 +1222,12 @@ func (b *Board) apiObject(w http.ResponseWriter, r *http.Request, v any, bad str
 }
 
 func (b *Board) apiObjectStrict(w http.ResponseWriter, r *http.Request, v any, bad string, strict bool) bool {
-	raw, err := io.ReadAll(io.LimitReader(r.Body, 64<<10+1))
-	if err != nil || len(raw) > 64<<10 {
+	return b.apiObjectUnder(w, r, v, bad, strict, 64<<10)
+}
+
+func (b *Board) apiObjectUnder(w http.ResponseWriter, r *http.Request, v any, bad string, strict bool, most int) bool {
+	raw, err := io.ReadAll(io.LimitReader(r.Body, int64(most)+1))
+	if err != nil || len(raw) > most {
 		b.apiFail(w, http.StatusBadRequest, "bad_request", bad)
 		return false
 	}

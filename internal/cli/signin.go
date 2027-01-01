@@ -31,6 +31,7 @@ var (
 type signIns struct {
 	r       *runner
 	session string
+	remote  bool
 	mu      sync.Mutex
 	live    *signInTerminal
 }
@@ -86,7 +87,7 @@ func (s *signIns) start(ctx context.Context, a harness.Account) (board.SignInTer
 	if err != nil {
 		return nil, err
 	}
-	argv := append([]string{exe, "account", "_exec", "--account-harness", a.Harness, "--account-folder", a.Folder, "--", bin}, signInArgs(a.Harness, len(files) == 0)...)
+	argv := append([]string{exe, "account", "_exec", "--account-harness", a.Harness, "--account-folder", a.Folder, "--", bin}, signInArgs(a.Harness, len(files) == 0, s.remote)...)
 	dir := filepath.Join(s.r.home, "luvus", "sign-in")
 	if err := fsx.MkdirBelow(s.r.home, dir, 0o700); err != nil {
 		return nil, err
@@ -188,8 +189,10 @@ func (s *signIns) Close() error {
 	return s.end()
 }
 
-func signInArgs(harnessName string, fresh bool) []string {
+func signInArgs(harnessName string, fresh, remote bool) []string {
 	switch {
+	case harnessName == "codex" && remote:
+		return []string{"login", "--device-auth"}
 	case harnessName == "codex":
 		return []string{"login"}
 	case fresh:
