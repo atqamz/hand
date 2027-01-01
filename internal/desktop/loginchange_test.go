@@ -24,6 +24,9 @@ func (f *fixture) LoginsRun(ctx context.Context, id string, ch desktop.LoginChan
 	if f.loginErr != nil {
 		return desktop.Logins{}, f.loginErr
 	}
+	if f.loginUnread {
+		return desktop.Logins{Receipt: "made up receipt", Warn: "made up: not read back"}, nil
+	}
 	d := &f.li.data
 	switch ch.Verb {
 	case "add":
@@ -261,10 +264,11 @@ func TestAChoiceIsSentOnceWhateverTheAnswer(t *testing.T) {
 		{"refused", madeUpRefusal, "made up refusal"},
 		{"lost", errors.New("made up: the connection closed"), "made up: the connection closed. Check Accounts for what is set now."},
 		{"not readable", &desktop.AppliedUnread{}, "The board took the change but its answer could not be read"},
+		{"accepted without the list", nil, "made up: not read back"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := loginsFixture(t)
-			f.loginErr = c.err
+			f.loginErr, f.loginUnread = c.err, c.err == nil
 			app, tt := loginsPage(t, f)
 			posted := postLater(app)
 			step(t, tt, studioWork)

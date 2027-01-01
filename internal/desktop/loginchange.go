@@ -86,7 +86,9 @@ func (a *App) runLogins(key string, ch LoginChange) {
 				a.loadLogins()
 			} else {
 				a.showReceipt(got.Receipt, got.Warn, "accounts:"+key)
-				a.takeLogins(got)
+				if len(got.Accounts) > 0 {
+					a.takeLogins(got)
+				}
 				a.loadLogins()
 			}
 			a.loadAccounts()
