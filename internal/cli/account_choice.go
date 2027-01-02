@@ -227,6 +227,7 @@ func cmdAccountDefault(r *runner, args []string) error {
 		return r.print(&d)
 	}
 	name := ""
+	var warn []string
 	if !*clear {
 		if name = pos[1]; name != state.DefaultAccount {
 			r.sayAccountsHeld()
@@ -235,9 +236,11 @@ func cmdAccountDefault(r *runner, args []string) error {
 				return err
 			}
 			defer release()
-			if _, err := findAccount(r.env.Getenv, pos[0], name); err != nil {
+			a, err := findAccount(r.env.Getenv, pos[0], name)
+			if err != nil {
 				return fmt.Errorf("%w: account default: %v", state.ErrInvalid, err)
 			}
+			warn = r.lacksHelp(a)
 		}
 	}
 	old, err := st.SetAccountDefault(ctx, *project, pos[0], name)
@@ -259,5 +262,6 @@ func cmdAccountDefault(r *runner, args []string) error {
 	if name != "" {
 		d.Field("account", name)
 	}
+	d.Help(warn...)
 	return r.print(&d)
 }

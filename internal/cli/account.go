@@ -26,7 +26,7 @@ const (
 	accountUnknown   = "unknown"
 )
 
-const accountUsage = "usage: hand account\n       hand account default [--project NAME] [HARNESS ACCOUNT | HARNESS --clear]\n       hand account spare claude (ACCOUNT | --clear)\nLists the accounts of accounts.json and whether each one is signed in, and, with a budget.json, each account's share of its week. `hand account default` shows or sets the account that workers and a new supervisor start on; `--account NAME` of `hand attempt start` or `hand supervisor start` picks one for a single start. `hand account spare` sets the account that a new worker starts on while the fleet's own account is held at your own share; it is off by default.\n"
+const accountUsage = "usage: hand account\n       hand account default [--project NAME] [HARNESS ACCOUNT | HARNESS --clear]\n       hand account spare claude (ACCOUNT | --clear)\n       hand account fill HARNESS ACCOUNT [--yes]\nLists the accounts of accounts.json and whether each one is signed in, and, with a budget.json, each account's share of its week. `hand account default` shows or sets the account that workers and a new supervisor start on; `--account NAME` of `hand attempt start` or `hand supervisor start` picks one for a single start. `hand account spare` sets the account that a new worker starts on while the fleet's own account is held at your own share; it is off by default. `hand account fill` shows what an account's folder would take from your own folder (~/.claude or ~/.codex): instructions, rules and skills; with --yes it writes that. The lacks column of the list names the parts that an account has none of.\n"
 
 func init() {
 	commands["account"] = cmdAccount
@@ -41,6 +41,9 @@ func cmdAccount(r *runner, args []string) error {
 	}
 	if len(args) > 0 && args[0] == "spare" {
 		return cmdAccountSpare(r, args[1:])
+	}
+	if len(args) > 0 && args[0] == "fill" {
+		return cmdAccountFill(r, args[1:])
 	}
 	if _, err := parse(flags("account"), args, 0); err != nil {
 		return err
@@ -65,9 +68,12 @@ func cmdAccount(r *runner, args []string) error {
 		help = append(help, "example of the file: "+string(example))
 	} else {
 		var rows [][]string
+		lacking := false
 		for i, s := range r.accountStates(r.ctx(), accounts) {
 			a := accounts[i]
-			rows = append(rows, []string{a.Harness, a.Name, a.Folder, s.state})
+			lacks := strings.Join(harness.Lacks(r.env.Getenv, a), ", ")
+			lacking = lacking || lacks != ""
+			rows = append(rows, []string{a.Harness, a.Name, a.Folder, lacks, s.state})
 			switch {
 			case s.state == accountSignedOut || s.state == accountNoFolder:
 				help = append(help, a.Harness+" ("+a.Name+"): run `"+signInCommand(runtime.GOOS, a, s.state)+"`")
@@ -75,7 +81,10 @@ func cmdAccount(r *runner, args []string) error {
 				help = append(help, a.Harness+" ("+a.Name+"): "+s.why)
 			}
 		}
-		d.Rows("accounts", []string{"harness", "name", "folder", "state"}, rows)
+		d.Rows("accounts", []string{"harness", "name", "folder", "lacks", "state"}, rows)
+		if lacking {
+			help = append(help, "`hand account fill HARNESS NAME` shows what an account that lacks a part would take from your own folder")
+		}
 	}
 	for _, kv := range r.programEnviron() {
 		name, value, _ := strings.Cut(kv, "=")
