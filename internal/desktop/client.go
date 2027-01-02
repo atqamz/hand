@@ -87,6 +87,7 @@ type ReadModel interface {
 	AccountsRun(ctx context.Context, fleet string, ch AccountChange) (Accounts, error)
 	Logins(ctx context.Context, fleet string) (Logins, error)
 	LoginsRun(ctx context.Context, fleet string, ch LoginChange) (Logins, error)
+	Fill(ctx context.Context, fleet, harness, account string, apply bool) (Fill, error)
 	SignIn(ctx context.Context, fleet string, after int64) (*SignIn, error)
 	SignInRun(ctx context.Context, fleet string, step SignInStep) (*SignIn, error)
 	SecretCard(ctx context.Context, fleet, ref string, value Secret) (Answered, error)

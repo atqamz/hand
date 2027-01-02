@@ -23,6 +23,7 @@ type Login struct {
 	Why      string     `json:"why,omitempty"`
 	Unlisted bool       `json:"unlisted,omitempty"`
 	Uses     []LoginUse `json:"uses"`
+	Lacks    []string   `json:"lacks,omitempty"`
 	Machine  string     `json:"-"`
 }
 
