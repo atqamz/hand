@@ -4,6 +4,7 @@ The release job takes the section of the tag's version as the release notes; a t
 
 ## 0.2.0
 
+- An attempt page shows the conversation of a Claude worker as it does for Copilot, and says so when a worker's conversation is not shown yet. It is gone from memory when the page closes, and screenshots and the app switcher's picture are off on that page.
 - With a second machine paired, the Tasks tab names each worker's machine, says **unreachable** for a running task whose machine is not heard, and has a **Machines** list.
 - Needs shows when a Claude account is at your own share of the week, when more opens and which workers wait.
 - A task, report, decision and attempt page has **Ask about this**: it puts `About <ref>: ` into the Chat draft and opens Chat.

@@ -134,6 +134,26 @@ class AttemptModelTest {
   }
 
   @Test
+  fun aClosedPageForgetsTheConversationAndReadsItAgainWhenItOpens() = runBlocking {
+    val gate = CompletableDeferred<Unit>()
+    val board = AttemptBoard(readGate = gate, gateAfter = 1)
+    val attempt = model(board)
+    attempt.load()
+    assertEquals(2, attempt.state.value.detail?.transcript?.turns?.size)
+    val late = launch(Dispatchers.IO) { attempt.load() }
+    withTimeout(5_000) { while (reads(board) < 2) delay(5) }
+    attempt.close()
+    assertEquals(AttemptTranscript(), attempt.state.value.detail?.transcript)
+    gate.complete(Unit)
+    late.join()
+    assertEquals(AttemptTranscript(), attempt.state.value.detail?.transcript)
+    val open = launch(Dispatchers.IO) { attempt.run() }
+    withTimeout(5_000) { while (attempt.state.value.detail?.transcript?.turns?.size != 2) delay(5) }
+    open.cancelAndJoin()
+    assertEquals("GET /api/v1/attempt/a62", board.calls.filter { it.startsWith("GET /api/v1/attempt") }[2])
+  }
+
+  @Test
   fun aBadCursorIsDroppedAndTheReadRepeatsWithoutIt() = runBlocking {
     val board =
       AttemptBoard(
@@ -202,6 +222,8 @@ class AttemptModelTest {
     val transcript = attempt.state.value.detail?.transcript ?: error("no transcript")
     assertTrue(transcript.turns.isEmpty())
     assertEquals("The launch line has no session id, so there is no transcript to read.", transcriptEmpty(transcript))
+    assertTrue(transcriptShown(transcript.copy(shown = false)))
+    assertFalse(transcriptShown(AttemptTranscript()))
   }
 
   @Test
