@@ -27,6 +27,7 @@ type loginFake struct {
 	fillErr error
 	status  string
 	fills   []string
+	writing chan struct{}
 }
 
 func (f *fixture) Logins(ctx context.Context, id string) (desktop.Logins, error) {

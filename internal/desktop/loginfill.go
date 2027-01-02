@@ -66,6 +66,8 @@ type fillOffer struct {
 	busy    bool
 	err     string
 	reveal  bool
+	rows    ui.ListState
+	at      int
 }
 
 func (o *fillOffer) who() string { return shareLabel(o.harness, o.account) }
@@ -92,7 +94,7 @@ func (a *App) openFill(o *fillOffer) {
 	if a.Model == nil || a.Fleet.ID == "" {
 		return
 	}
-	a.li.offer, o.reveal = o, true
+	a.li.offer, o.reveal, o.at = o, true, -1
 	delete(a.li.failed, o.key)
 	a.focusLogin(o.key + ":fill-no")
 	read, fleet := a.Model, a.Fleet.ID
@@ -122,7 +124,7 @@ func (a *App) applyFill(o *fillOffer) {
 			here := a.Fleet.ID == fleet
 			applied, refused, why := changeResult(err)
 			switch {
-			case !applied && !(here && a.Screen == AccountsScreen):
+			case !applied && !(here && a.Screen == AccountsScreen && a.li.offer == o):
 				a.accountsNotice("The fill of "+o.who(), o.key, why, refused, fleet, fleetName)
 			case applied && err == nil:
 				a.showReceipt(got.Receipt, got.Warn, "accounts:"+o.key)
@@ -180,12 +182,12 @@ func (a *App) fillPanel(c *ui.Context, k kit.Colors, p palette, o *fillOffer) {
 		case o.writes():
 			ui.Text(c, "Hand writes only what is marked new, into "+shownText(o.plan.Folder)+", from "+shownText(o.plan.From)+
 				". Nothing that is there is overwritten or removed.").FontSize(kit.Meta.Size)
-			fillList(c, k, p, o.plan)
+			fillList(c, k, p, o)
 			ui.Text(c, "A session of "+o.who()+" that runs loads all of it after a restart.").FontSize(kit.Meta.Size).TextColor(p.neutral)
 		case o.plan != nil:
 			ui.Text(c, "There is nothing to add.").FontSize(kit.Meta.Size)
-			if slices.ContainsFunc(o.plan.Files, func(r FillFile) bool { return r.State == "left" }) {
-				fillList(c, k, p, o.plan)
+			if slices.ContainsFunc(o.plan.Files, func(r FillFile) bool { return r.State == "left" || r.Why != "" }) {
+				fillList(c, k, p, o)
 			}
 		case o.err == "":
 			ui.Text(c, "Reading what your own folder has…").FontSize(kit.Meta.Size).TextColor(p.neutral)
@@ -239,9 +241,15 @@ func fillMark(state, why string) string {
 	return mark
 }
 
-type fillEntry struct{ head, code, state, why string }
+type fillEntry struct{ title, head, code, state, why string }
 
-func fillList(c *ui.Context, k kit.Colors, p palette, f *Fill) {
+const (
+	fillInline     = 40
+	fillListHeight = 420
+)
+
+func fillList(c *ui.Context, k kit.Colors, p palette, o *fillOffer) {
+	f := o.plan
 	var files, deny, ask, hooks, attribution []fillEntry
 	for _, row := range f.Files {
 		files = append(files, fillEntry{head: shownText(row.File) + ", from your " + shownText(row.From), state: row.State, why: row.Why})
@@ -260,46 +268,78 @@ func fillList(c *ui.Context, k kit.Colors, p palette, f *Fill) {
 		hooks = append(hooks, fillEntry{head: shownText(h.Event) + ", " + matcher, code: shownText(h.Command), state: h.State})
 	}
 	if f.Attribution != nil {
-		attribution = []fillEntry{{code: shownText(f.Attribution.Rule), state: f.Attribution.State}}
+		why := ""
+		if f.Attribution.State == "kept" {
+			why = "the account keeps its own"
+		}
+		attribution = []fillEntry{{code: shownText(f.Attribution.Rule), state: f.Attribution.State, why: why}}
+	}
+	groups := []struct {
+		title string
+		rows  []fillEntry
+	}{{"Files and links", files}, {"Deny rules", deny}, {"Ask rules", ask}, {"Hooks", hooks}, {"Attribution", attribution}}
+	var long []fillEntry
+	for _, group := range groups {
+		if len(group.rows) > 0 {
+			long = append(append(long, fillEntry{title: group.title}), group.rows...)
+		}
 	}
 	ui.Column(c).Gap(kit.Space12).Label("What the fill writes").Children(func() {
-		for _, group := range []struct {
-			title string
-			rows  []fillEntry
-		}{{"Files and links", files}, {"Deny rules", deny}, {"Ask rules", ask}, {"Hooks", hooks}, {"Attribution", attribution}} {
-			if len(group.rows) == 0 {
-				continue
-			}
-			ui.Column(c.Key(group.title)).Gap(kit.Space4).Label(group.title).Children(func() {
-				ui.Text(c, group.title).FontSize(kit.Meta.Size).Bold()
-				for _, row := range group.rows {
-					tone := k.FG
-					switch row.state {
-					case "kept":
-						tone = p.neutral
-					case "failed":
-						tone = p.fail
-					case "left":
-						tone = p.wait
-					}
-					mark := fillMark(row.state, row.why)
-					ui.Column(c).Gap(kit.Space2).Children(func() {
-						code := row.code
-						if row.head != "" {
-							ui.Text(c, row.head+" · "+mark).FontSize(kit.Meta.Size).TextColor(tone)
-						} else {
-							code += " · " + mark
-						}
-						if code != "" {
-							ui.Text(c, code).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(tone)
-						}
-					})
+		if len(long) > fillInline {
+			o.rows.Selected = &o.at
+			ui.List(c.Key("entries"), &o.rows, len(long), func(i int) { fillRow(c, k, p, long[i], i == o.at) }).
+				Gap(kit.Space4).Height(fillListHeight).Label("Entries of the fill")
+		} else {
+			for _, group := range groups {
+				if len(group.rows) == 0 {
+					continue
 				}
-			})
+				ui.Column(c.Key(group.title)).Gap(kit.Space4).Label(group.title).Children(func() {
+					fillRow(c, k, p, fillEntry{title: group.title}, false)
+					for _, row := range group.rows {
+						fillRow(c, k, p, row, false)
+					}
+				})
+			}
 		}
 		if len(f.LeftOut) > 0 {
 			ui.Text(c, "Stays behind: "+shownText(strings.Join(f.LeftOut, ", "))+
 				". Hand never copies or shows their values.").FontSize(kit.Meta.Size)
+		}
+	})
+}
+
+func fillRow(c *ui.Context, k kit.Colors, p palette, row fillEntry, chosen bool) {
+	if row.title != "" {
+		ui.Text(c, row.title).FontSize(kit.Meta.Size).Bold()
+		return
+	}
+	tone := k.FG
+	switch row.state {
+	case "kept":
+		tone = p.neutral
+	case "failed":
+		tone = p.fail
+	case "left":
+		tone = p.wait
+	}
+	mark := fillMark(row.state, row.why)
+	text := func(s string) ui.Element {
+		t := ui.Text(c, s).FontSize(kit.Meta.Size)
+		if !chosen {
+			t.TextColor(tone)
+		}
+		return t
+	}
+	ui.Column(c).Gap(kit.Space2).Children(func() {
+		code := row.code
+		if row.head != "" {
+			text(row.head + " · " + mark)
+		} else {
+			code += " · " + mark
+		}
+		if code != "" {
+			text(code).Font(kit.Mono)
 		}
 	})
 }

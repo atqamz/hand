@@ -22,6 +22,11 @@ func (f *fixture) Fill(ctx context.Context, id, harness, account string, apply b
 	defer f.mu.Unlock()
 	f.li.fills = append(f.li.fills, fmt.Sprintf("%s %s %t", harness, account, apply))
 	out := f.li.plan
+	if hold := f.li.writing; apply && hold != nil {
+		f.mu.Unlock()
+		<-hold
+		f.mu.Lock()
+	}
 	if !apply || f.li.fillErr != nil {
 		return out, f.li.fillErr
 	}
@@ -113,6 +118,10 @@ func TestTheFillWritesOnlyAfterTheYes(t *testing.T) {
 		Files: []desktop.FillFile{{File: "settings.json", From: "settings.json", State: "left", Why: "made up: it is a link"}},
 		Deny:  []desktop.FillRule{{Rule: "Read(~/made-up-secrets/**)", State: "left"}},
 	}
+	skipped := desktop.Fill{Status: "nothing to add",
+		Files:       []desktop.FillFile{{File: "skills/notes", From: "skills/notes", State: "kept", Why: "made up: skills is not a folder of its own"}},
+		Attribution: &desktop.FillRule{Rule: "made up: other trailer", State: "kept"},
+	}
 	for _, c := range []struct {
 		name  string
 		given func(*fixture)
@@ -135,6 +144,8 @@ func TestTheFillWritesOnlyAfterTheYes(t *testing.T) {
 			[]string{"CLAUDE.md, from your CLAUDE.md · new (made up: one line)", "AGENTS.override.md, from your AGENTS.override.md · left as it is: made up: the other file is read"}, nil},
 		{"a linked settings file shows what stays out", func(f *fixture) { f.li.plan = linked }, func(*testing.T, *ui.Tester) {}, []string{"claude studio false"},
 			[]string{"There is nothing to add.", "settings.json, from your settings.json · missing, not written (made up: it is a link)", "Read(~/made-up-secrets/**) · missing, not written"}, nil},
+		{"a skills folder that is a link says why", func(f *fixture) { f.li.plan = skipped }, func(*testing.T, *ui.Tester) {}, []string{"claude studio false"},
+			[]string{"There is nothing to add.", "skills/notes, from your skills/notes · left as it is: made up: skills is not a folder of its own", "made up: other trailer · left as it is: the account keeps its own"}, nil},
 		{"nothing to add", func(f *fixture) { f.li.plan = nothing }, func(*testing.T, *ui.Tester) {},
 			[]string{"claude studio false"}, []string{"There is nothing to add.", "Close"}, []string{"Files and links"}},
 		{"a refused read", func(f *fixture) { f.li.fillErr = madeUpRefusal }, func(t *testing.T, tt *ui.Tester) { step(t, tt, "Fill") },
@@ -162,6 +173,57 @@ func TestTheFillWritesOnlyAfterTheYes(t *testing.T) {
 				mustNotText(t, tt, s)
 			}
 		})
+	}
+}
+
+func TestAFillThatFailsWithoutItsPanelStillSaysSo(t *testing.T) {
+	f := fillFixture(t)
+	app, tt := loginsPage(t, f)
+	step(t, tt, reviewStudio)
+	posted, hold := postLater(app), make(chan struct{})
+	f.mu.Lock()
+	f.li.writing, f.li.fillErr = hold, madeUpRefusal
+	f.mu.Unlock()
+	step(t, tt, "Fill", "More for claude (studio)", "Remove…")
+	mustNotText(t, tt, fillOfStudio)
+	close(hold)
+	postedUntil(t, tt, posted, "The fill of claude (studio) was not changed")
+	mustText(t, tt, madeUpRefusal.Error())
+}
+
+func TestALongFillPlanBuildsOnlyTheRowsInView(t *testing.T) {
+	var built []int
+	for _, rules := range []int{50, 500, 1500} {
+		f := fillFixture(t)
+		f.li.plan.Deny = nil
+		for i := range rules {
+			f.li.plan.Deny = append(f.li.plan.Deny, desktop.FillRule{Rule: fmt.Sprintf("Read(/made/up/rule-%d)", i), State: "new"})
+		}
+		_, tt := loginsPage(t, f)
+		step(t, tt, reviewStudio)
+		tt.Frame()
+		count := 0
+		for _, s := range tt.Texts() {
+			if strings.HasPrefix(s, "Read(/made/up/rule-") {
+				count++
+			}
+		}
+		built = append(built, count)
+		last := fmt.Sprintf("Read(/made/up/rule-%d) · new", rules-1)
+		mustNotText(t, tt, last)
+		tt.Key(ui.Shift, ui.KeyTab)
+		tt.Key(ui.Shift, ui.KeyTab)
+		press(tt, ui.KeyEnd)
+		tt.Frame()
+		mustText(t, tt, "Attribution", "made up: no trailer · new")
+		for range 8 {
+			press(tt, ui.KeyUp)
+		}
+		tt.Frame()
+		mustText(t, tt, last)
+	}
+	if built[0] != built[1] || built[1] != built[2] || built[0] > 40 {
+		t.Errorf("rules built for 50, 500 and 1500 = %v", built)
 	}
 }
 
@@ -208,12 +270,32 @@ func TestScenesFill(t *testing.T) {
 		}{
 			{"255-accounts-fill-review-1100x760-", windowWidth, windowHeight, func(t *testing.T, tt *ui.Tester) { step(t, tt, reviewStudio) }},
 			{"256-accounts-fill-long-720x700-", 720, 700, func(t *testing.T, tt *ui.Tester) { step(t, tt, "Review what claude ("+longLogin+") lacks") }},
+			{"259-accounts-fill-refused-1100x760-", windowWidth, windowHeight, func(t *testing.T, tt *ui.Tester) { step(t, tt, reviewStudio) }},
+			{"260-accounts-fill-partial-1100x760-", windowWidth, windowHeight, func(t *testing.T, tt *ui.Tester) { step(t, tt, reviewStudio, "Fill") }},
+			{"261-accounts-fill-many-rows-1100x760-", windowWidth, windowHeight, func(t *testing.T, tt *ui.Tester) {
+				step(t, tt, reviewStudio)
+				tt.Key(ui.Shift, ui.KeyTab)
+				tt.Key(ui.Shift, ui.KeyTab)
+				press(tt, ui.KeyDown)
+				press(tt, ui.KeyDown)
+			}},
 		} {
 			t.Run(s.name+theme(dark), func(t *testing.T) {
 				f := fillFixture(t)
 				if strings.HasPrefix(s.name, "256") {
 					f.li.data.Accounts[2].Name = longLogin
 					f.li.data.Accounts[2].Lacks = []string{"instructions", "rules", "skills", "deny", "hooks"}
+				}
+				switch s.name[:3] {
+				case "259":
+					f.li.fillErr = madeUpRefusal
+				case "260":
+					f.li.status = "partly filled"
+					f.li.plan.Files[1].State, f.li.plan.Files[1].Why = "failed", "made up: the link could not be made"
+				case "261":
+					for i := range 60 {
+						f.li.plan.Deny = append(f.li.plan.Deny, desktop.FillRule{Rule: fmt.Sprintf("Read(/made/up/rule-%d)", i), State: "new"})
+					}
 				}
 				app := newApp(t, f)
 				tt := sized(t, app, s.width, s.height, dark)
