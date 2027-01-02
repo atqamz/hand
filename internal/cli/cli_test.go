@@ -142,7 +142,7 @@ func TestEveryCommandNamesItsArgumentsOrTakesNone(t *testing.T) {
 		delete(none, name)
 	}
 	_, list, _ := strings.Cut(strings.TrimSpace(h.ok("-h")), "; commands: ")
-	inHandler := []string{"account default", "account spare", "board start", "board stop", "wake cancel", "wake list", "watch stop"}
+	inHandler := []string{"account default", "account fill", "account spare", "board start", "board stop", "wake cancel", "wake list", "watch stop"}
 	for _, name := range append(strings.Split(list, ", "), inHandler...) {
 		walk(name)
 	}

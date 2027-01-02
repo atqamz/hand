@@ -14,9 +14,9 @@ func TestAccountFillShowsThePlanAndWritesOnlyOnYes(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.ok("init")
-	home, folder := t.TempDir(), t.TempDir()
+	home, folder, side := t.TempDir(), t.TempDir(), t.TempDir()
 	h.vars["HOME"] = home
-	writeAccounts(t, h, map[string]map[string]string{"claude": {"work": folder, "side": t.TempDir(), "gone": filepath.Join(folder, "gone")}})
+	writeAccounts(t, h, map[string]map[string]string{"claude": {"work": folder, "side": side, "gone": filepath.Join(folder, "gone")}})
 	write := func(path, text string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -27,15 +27,18 @@ func TestAccountFillShowsThePlanAndWritesOnlyOnYes(t *testing.T) {
 		}
 	}
 	write(filepath.Join(home, ".claude", "CLAUDE.md"), "mine")
-	write(filepath.Join(home, ".claude", "skills", "review", "SKILL.md"), "mine")
+	write(filepath.Join(home, ".claude", "settings.json"), `{"env": {"TOKEN": "made-up-env-value"}, "model": "opus",
+		"permissions": {"deny": ["Read(~/.claude/x)"]},
+		"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say \u001b]0;title\u0007 made-up-env-value \u202e"}]}]}}`)
 
 	list := h.ok("account")
-	has(t, "account", list, "accounts[3]{harness,name,folder,lacks,state}:", `"instructions, skills"`, "hand account fill HARNESS NAME")
-	has(t, "account default", h.ok("account", "default", "claude", "work"), "claude (work) lacks instructions, skills of your own folder; `hand account fill claude work`")
-	has(t, "account spare", h.ok("account", "spare", "claude", "side"), "claude (side) lacks instructions, skills")
+	has(t, "account", list, "accounts[3]{harness,name,folder,lacks,state}:", `"instructions, deny, hooks"`, "hand account fill HARNESS NAME")
+	has(t, "account default", h.ok("account", "default", "claude", "work"), "claude (work) lacks instructions, deny, hooks of your own folder; `hand account fill claude work`")
+	has(t, "account spare", h.ok("account", "spare", "claude", "side"), "claude (side) lacks instructions, deny, hooks")
 
 	plan := h.ok("account", "fill", "claude", "work")
-	has(t, "plan", plan, "status: planned", "instructions,CLAUDE.md,CLAUDE.md,new", "one line: @~/.claude/CLAUDE.md", "--yes")
+	has(t, "plan", plan, "status: planned", "instructions,CLAUDE.md,CLAUDE.md,new", "one line: @~/.claude/CLAUDE.md", "Stop", `\\x1b`, `\\u202e`, "env.TOKEN, model", "--yes")
+	lacks(t, "plan", plan, "made-up-env-value", "\x1b", "\u202e", "\a")
 	if entries, err := os.ReadDir(folder); err != nil || len(entries) != 0 {
 		t.Fatalf("the plan wrote %v, %v", entries, err)
 	}
@@ -58,12 +61,28 @@ func TestAccountFillShowsThePlanAndWritesOnlyOnYes(t *testing.T) {
 
 	filled := h.ok("account", "fill", "claude", "work", "--yes")
 	has(t, "fill", filled, "status: filled", "made", "restart a running session of claude (work)")
-	if b, err := os.ReadFile(filepath.Join(folder, "CLAUDE.md")); err != nil || string(b) != "@~/.claude/CLAUDE.md\n" {
-		t.Fatalf("CLAUDE.md = %q, %v", b, err)
+	lacks(t, "fill", filled, "made-up-env-value")
+	b, err := os.ReadFile(filepath.Join(folder, "settings.json"))
+	if err != nil || strings.Contains(string(b), "TOKEN") || !strings.Contains(string(b), "Stop") {
+		t.Fatalf("settings = %s, %v", b, err)
 	}
 	has(t, "again", h.ok("account", "fill", "claude", "work", "--yes"), "status: nothing to add", "kept")
 	has(t, "account after", h.ok("account"), "claude,work,"+toon.Value(folder)+`,"",`)
 	lacks(t, "default after", h.ok("account", "default", "claude", "work"), "lacks")
+
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		write(filepath.Join(home, ".claude", "skills", "s", "SKILL.md"), "mine")
+		closed := filepath.Join(side, "skills")
+		if err := os.Mkdir(closed, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(closed, 0o700) })
+		stdout, stderr, code := h.run("account", "fill", "claude", "side", "--yes")
+		has(t, "closed skills folder", stdout+stderr, "status: partly filled", "the rest is done", "restart a running session of claude (side)")
+		if code == 0 {
+			t.Errorf("a fill that made only a part ended with 0")
+		}
+	}
 
 	h.vars["HOME"] = t.TempDir()
 	has(t, "nothing of your own", h.ok("account", "fill", "claude", "work"), "status: nothing to take")

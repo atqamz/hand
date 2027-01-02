@@ -1,6 +1,6 @@
 # Accounts
 
-An account is a name for one folder in which you signed in to Claude or Codex, so that several logins can live side by side. Hand knows the name and the folder. It never reads, copies or deletes a login file: `.credentials.json`, `auth.json`, `config.toml` or a keychain entry. Of the config file in a Claude folder (`.claude.json`, or its older name `.config.json`) it reads one flag, `hasCompletedOnboarding` (see [Sign in](#sign-in)). When you sign in through the window, the Board passes the screen of the harness and what you type or paste through its memory and keeps none of it.
+An account is a name for one folder in which you signed in to Claude or Codex, so that several logins can live side by side. Hand knows the name and the folder. It never reads, copies or deletes a login file: `.credentials.json`, `auth.json`, `config.toml` or a keychain entry. Of the config file in a Claude folder (`.claude.json`, or its older name `.config.json`) it reads one flag, `hasCompletedOnboarding` (see [Sign in](#sign-in)). `hand account fill`, the `lacks` column of `hand account` and the warnings of `hand account default` and `hand account spare` also read the `settings.json` of `~/.claude` and of the account (see [Fill a new account](#fill-a-new-account)). When you sign in through the window, the Board passes the screen of the harness and what you type or paste through its memory and keeps none of it.
 
 ## Sign in
 
@@ -13,7 +13,7 @@ An account is a name for one folder in which you signed in to Claude or Codex, s
 
 Start Claude in full, not with `claude auth login`, so that its first-run questions are answered before a worker meets them. A new folder also asks to accept the bypass permissions warning, which a supervisor meets among its first questions. PowerShell keeps the variable, so close that window afterwards.
 
-A sign-in through the window runs Claude in full until Claude Code has noted its first questions answered, as `hasCompletedOnboarding` in the folder's `.claude.json` (in `.config.json` instead when the folder has one that is not empty), also when you are already signed in, and shows signed in only then. A supervisor or worker that meets one of those questions all the same is `blocked`: answer it in the window or with `hand attach`. A worker's watcher does not yet record the theme picker, so no `attempt.blocked` follows a worker that stops there.
+A sign-in through the window runs Claude in full until Claude Code has noted its first questions answered, as `hasCompletedOnboarding` in the folder's `.claude.json` (in `.config.json` instead when the folder has one that is not empty), also when you are already signed in, and shows signed in only then. A supervisor or worker that meets one of those questions all the same is `blocked`: answer it in the window or with `hand attach`. A worker's watcher does not yet recognise the theme picker, so a new attempt that stops there is reported only after five minutes, as `attempt.blocked` with `the first turn never started`.
 
 A Claude Console sign-in without an API key cannot be an account for now.
 
@@ -47,16 +47,20 @@ A new folder has none of what you set up in `~/.claude` or `~/.codex`. `hand acc
 | Instructions | `CLAUDE.md` with one line, `@~/.claude/CLAUDE.md` | links to `AGENTS.md` and `AGENTS.override.md` |
 | Rules | a link to `rules/` | none: `rules/` holds rules that Codex writes itself |
 | Skills | a link for each skill, without `synced` and names that start with a dot | the same |
+| Settings | four entries of `settings.json`: `permissions.deny`, `permissions.ask`, `hooks` and `attribution` | none: Hand starts Codex with its hooks off |
 
-Nothing else arrives. The settings of `~/.claude/settings.json` and `~/.codex/config.toml` stay where they are. Links follow your later edits.
+Nothing else arrives, above all not `env`, `apiKeyHelper` or another helper: a key there makes the new folder use your old login. The plan names what stays behind, with the names of `env` variables and never their values. Links follow your later edits; the four entries are a copy, because Claude Code writes that file itself.
 
-- Nothing that is there is overwritten or removed, and a `skills` folder that is a link is left alone. A second run adds only what is missing.
+- A deny rule that names a file in `~/.claude` is added a second time for the new folder, so that it protects the new login file too. In your user settings, a `Read`, `Edit` or `Write` deny rule whose path starts with one `/` names a file under `~/.claude`: it is copied as it is, which protects the new folder, and added again with `~/.claude/`, which keeps protecting yours.
+- A hook arrives whole, and runs in the account as it runs for you. The plan shows `command` with `args`, `if` and `shell`. It hides the values of `env` and of hook headers that are six characters or longer, and text with the shape of a known token; any other secret that is written into a hook is printed. The file holds the hook as you wrote it.
+- With `disableAllHooks` set to `true` in your own settings, no hook arrives, and the plan says so under `left_out`.
+- Nothing that is there is overwritten or removed. In `settings.json` only missing entries are added, and a command hook with the same event, matcher, `command`, `args`, `if` and `shell` is not added twice. A `settings.json` or a `skills` folder that is a link is left alone; the plan reads a linked `settings.json` and lists an entry that it lacks as `left`. A `settings.json` that Hand writes is for you only (mode `0600`). When one of the two files is not what Claude Code reads, such as a rule that is not text or a hook that is not an object, the command refuses and writes nothing. A `settings.json` of the account that changes between the plan and the write is left as it is, and the command ends with an error. A second run adds only what is missing.
 - For Codex, your `AGENTS.override.md` is not linked beside an account's own `AGENTS.md`: Codex reads the override instead of it.
-- A skill that you delete leaves a dead link.
+- A hook that you changed is added beside the old one, what you delete from your settings stays in the account, and a skill that you delete leaves a dead link.
 - A link that cannot be made is listed, the rest is done, and the command ends with an error; the status is `partly filled`, or `not filled` when nothing was made. On Windows a link needs Developer Mode.
 - Restart a running session of the account so that it loads all of it; a resume keeps the conversation.
 
-The `lacks` column of `hand account` names the parts that the account has none of and that `hand account fill` would add: `instructions`, `rules` and `skills`. `hand account default` and `hand account spare` warn about such an account. On a [second machine](second-host.md#workers-on-a-second-machine), run `hand account fill` there; it takes from that machine's own folder.
+The `lacks` column of `hand account` names the parts that the account has none of and that `hand account fill` would add: `instructions`, `rules`, `skills`, `deny` and `hooks`. `hand account default` and `hand account spare` warn about such an account. On a [second machine](second-host.md#workers-on-a-second-machine), run `hand account fill` there; it takes from that machine's own folder.
 
 ## Check
 

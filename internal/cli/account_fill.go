@@ -82,4 +82,29 @@ func printFill(d *toon.Doc, f harness.Fill) {
 	if len(files) > 0 {
 		d.Rows("files", []string{"part", "file", "from", "state", "why"}, files)
 	}
+	for _, list := range []struct {
+		name string
+		rows []harness.FillRule
+	}{{"deny", f.Deny}, {"ask", f.Ask}} {
+		var rows [][]string
+		for _, row := range list.rows {
+			rows = append(rows, []string{row.Rule, row.State})
+		}
+		if len(rows) > 0 {
+			d.Rows(list.name, []string{"rule", "state"}, rows)
+		}
+	}
+	var hooks [][]string
+	for _, h := range f.Hooks {
+		hooks = append(hooks, []string{h.Event, h.Matcher, h.Command, h.State})
+	}
+	if len(hooks) > 0 {
+		d.Rows("hooks", []string{"event", "matcher", "command", "state"}, hooks)
+	}
+	if f.Attribution.Rule != "" {
+		d.Rows("attribution", []string{"text", "state"}, [][]string{{f.Attribution.Rule, f.Attribution.State}})
+	}
+	if len(f.LeftOut) > 0 {
+		d.Field("left_out", strings.Join(f.LeftOut, ", "))
+	}
 }
