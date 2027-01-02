@@ -58,10 +58,20 @@ func (r *Router) Fill(ctx context.Context, fleet, harness, account string, apply
 	return route(r, fleet, func(m ReadModel) (Fill, error) { return m.Fill(ctx, fleet, harness, account, apply) })
 }
 
+type fillNext int
+
+const (
+	fillThenStay fillNext = iota
+	fillThenSignIn
+	fillThenUse
+)
+
 type fillOffer struct {
 	key     string
 	harness string
 	account string
+	project string
+	next    fillNext
 	plan    *Fill
 	busy    bool
 	err     string
@@ -94,6 +104,9 @@ func (a *App) openFill(o *fillOffer) {
 	if a.Model == nil || a.Fleet.ID == "" {
 		return
 	}
+	if old := a.li.offer; old != nil && old.key != o.key {
+		delete(a.li.picks, old.key)
+	}
 	a.li.offer, o.reveal, o.at = o, true, -1
 	delete(a.li.failed, o.key)
 	a.focusLogin(o.key + ":fill-no")
@@ -104,14 +117,33 @@ func (a *App) openFill(o *fillOffer) {
 			if a.Fleet.ID != fleet || a.li.offer != o {
 				return
 			}
-			o.reveal = true
-			if err != nil {
+			switch {
+			case err != nil:
 				o.err = "Hand could not read what is missing: " + skillsFriendly(err)
-				return
+			case got.Status != "planned" && o.next != fillThenStay:
+				a.closeFill()
+			default:
+				o.plan = &got
 			}
-			o.plan = &got
+			o.reveal = true
 		}
 	})
+}
+
+func (a *App) closeFill() {
+	o := a.li.offer
+	if o == nil {
+		return
+	}
+	a.li.offer = nil
+	switch o.next {
+	case fillThenSignIn:
+		a.startSignIn(o.harness, o.account, "")
+	case fillThenUse:
+		a.runLogins(o.key, LoginChange{Verb: loginDefault, Harness: o.harness, Account: o.account, Project: o.project})
+	default:
+		a.focusLogin(o.key + ":review")
+	}
 }
 
 func (a *App) applyFill(o *fillOffer) {
@@ -142,9 +174,11 @@ func (a *App) applyFill(o *fillOffer) {
 				o.err, a.acc.say = changeUnread, changeUnread
 			case unfinished(got.Status):
 				o.plan, o.err, a.acc.say = &got, shownText(got.Warn), got.Warn
-			default:
+			case o.next == fillThenStay:
 				a.li.offer = nil
 				a.focusLogin(o.key + ":more")
+			default:
+				a.closeFill()
 			}
 			a.loadLogins()
 		}
@@ -200,7 +234,13 @@ func (a *App) fillPanel(c *ui.Context, k kit.Colors, p palette, o *fillOffer) {
 }
 
 func (a *App) fillButtons(c *ui.Context, k kit.Colors, o *fillOffer) {
-	yes := "Fill"
+	yes, no := "Fill", "Close"
+	switch o.next {
+	case fillThenSignIn:
+		yes, no = "Fill and sign in", "Sign in without"
+	case fillThenUse:
+		yes, no = "Fill and use", "Use as it is"
+	}
 	if o.busy {
 		yes = "Filling…"
 	}
@@ -211,11 +251,14 @@ func (a *App) fillButtons(c *ui.Context, k kit.Colors, o *fillOffer) {
 				a.applyFill(o)
 			}
 		}
-		dismiss := kit.ButtonElement(c, k, o.key+":fill-no", "Close", 0, off)
+		dismiss := kit.ButtonElement(c, k, o.key+":fill-no", no, 0, off)
 		a.loginFocus(dismiss, o.key+":fill-no")
 		if dismiss.Clicked() {
-			a.li.offer = nil
-			a.focusLogin(o.key + ":review")
+			a.closeFill()
+		}
+		if o.next == fillThenUse && kit.Button(c, k, o.key+":fill-cancel", "Cancel", 80, off) {
+			a.li.offer, a.li.picks = nil, nil
+			a.focusLogin(o.key)
 		}
 	})
 }

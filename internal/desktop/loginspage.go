@@ -283,7 +283,8 @@ func (a *App) loginRow(c *ui.Context, k kit.Colors, p palette, l Login, away boo
 				return
 			}
 			busy := a.loginRun().key != "" || a.si.starting != ""
-			if signs && (l.signedOut() || a.si.starting == key) {
+			offered := a.li.offer != nil && a.li.offer.key == key && a.li.offer.next == fillThenSignIn
+			if signs && !offered && (l.signedOut() || a.si.starting == key) {
 				text := "Sign in"
 				if a.si.starting == key {
 					text = "Starting…"

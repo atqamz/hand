@@ -450,7 +450,11 @@ func (a *App) spareSection(c *ui.Context, k kit.Colors, p palette, host bool) {
 
 func (a *App) spareWarning() string {
 	own, spare := shareLabel(spareHarness, cmp.Or(a.acc.data.Own, "default")), shareLabel(spareHarness, a.acc.spare)
-	return "While " + own + " is held at its share, the text of this fleet's work then also goes to the subscription of " + spare + "."
+	say := "While " + own + " is held at its share, the text of this fleet's work then also goes to the subscription of " + spare + "."
+	if parts := a.lacks(spareHarness, a.acc.spare); len(parts) > 0 {
+		say += " " + spare + " " + lacking(parts) + "; Review on its row shows what Hand would take."
+	}
+	return say
 }
 
 func (a *App) spareConfirm(c *ui.Context, k kit.Colors, p palette, busy bool) {
