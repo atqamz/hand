@@ -112,6 +112,7 @@ type Reader struct {
 	listings atomic.Uint64
 	codexMu  sync.Mutex
 	rollout  map[string]string
+	workers  map[string]workerRead
 }
 
 type log struct {

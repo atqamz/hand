@@ -23,6 +23,7 @@ func withAttemptTranscript(f *fixture) *fixture {
 		Turns: []desktop.Turn{
 			{Role: "supervisor", Text: "Please fix the cookie.", At: "2026-11-01T04:41:00Z"},
 			{Role: "worker", Text: "Working on it.", At: "2026-11-01T04:42:00Z", Queued: true},
+			{Role: "tool", Text: "Read __init__.py", At: "2026-11-01T04:43:00Z"},
 		}}
 	f.attempt[fleetID] = ad
 	return f
@@ -62,7 +63,7 @@ func TestTheAttemptPageShowsItsFactsAndTranscript(t *testing.T) {
 		"Details", "Harness", "Model", "sonnet", "Effort", "low", "Started", started,
 		"Stopped", stopped, "Duration", "20m", "Answered by", "operator (desktop)",
 		"Continues", "a0", "Branch", "hand/f00000000e0aa/t1-a1",
-		"Please fix the cookie.", "Working on it.", "worker transcript", "queued", "Delivered")
+		"Please fix the cookie.", "Working on it.", "Read __init__.py", "worker transcript", "queued", "Delivered")
 	branch, ok := tt.Find("hand/f00000000e0aa/t1-a1")
 	if !ok {
 		t.Fatal("no branch in the facts")

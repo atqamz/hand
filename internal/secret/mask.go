@@ -74,6 +74,20 @@ func Contains(text string, values []string) bool {
 	return false
 }
 
+func Mask(text string, values []string) string {
+	held := slices.DeleteFunc(slices.Clone(values), func(v string) bool {
+		return !slices.ContainsFunc(forms(v), func(f string) bool { return strings.Contains(text, f) })
+	})
+	if len(held) == 0 {
+		return text
+	}
+	var out bytes.Buffer
+	m := NewStreamMasker(&out, held)
+	_, _ = m.Write([]byte(text))
+	_ = m.Flush()
+	return out.String()
+}
+
 func (m *Masker) Write(p []byte) (int, error) {
 	m.pending = append(m.pending, p...)
 	if m.to != nil {

@@ -42,7 +42,7 @@ func TestCopilotTranscriptShowsToolCallsAndTheFinalMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Entry{
-		{Role: "tool", Text: "bash: cat a.txt", At: "2026-10-28T10:07:36.258Z"},
+		{Role: "tool", Text: "bash: cat", At: "2026-10-28T10:07:36.258Z"},
 		{Role: "worker", Text: "done", At: "2026-10-28T10:07:37.530Z"},
 	}
 	if !slices.Equal(got, want) {
@@ -88,7 +88,7 @@ func TestCopilotSkipsWhatItDoesNotKnow(t *testing.T) {
 	}
 	want := []Entry{
 		{Role: "tool", Text: "view", At: "t1"},
-		{Role: "tool", Text: "bash: first", At: "t2"},
+		{Role: "tool", Text: "bash: a command", At: "t2"},
 		{Role: "operator", Text: "keep going", At: "t3"},
 	}
 	if !slices.Equal(got, want) {
@@ -104,15 +104,6 @@ func TestCopilotSkipsWhatItDoesNotKnow(t *testing.T) {
 	_ = f.Close()
 	if got, err = r.Read(ctx, "copilot", sessionUUID, "/f"); err != nil || len(got) != 4 || got[3].Text != "half end" {
 		t.Fatalf("after the line ended = %+v, %v", got, err)
-	}
-}
-
-func TestCopilotClipsALongMessage(t *testing.T) {
-	long := strings.Repeat("é", copilotText)
-	home, _ := copilotHome(t, `{"type":"assistant.message","data":{"content":"`+long+`"}}`+"\n")
-	got, err := (&Reader{Paths: Paths{Copilot: home}}).Read(context.Background(), "copilot", sessionUUID, "/f")
-	if err != nil || len(got) != 1 || len(got[0].Text) > copilotText+len("…") || !strings.HasSuffix(got[0].Text, "é…") {
-		t.Fatalf("%d entries, err %v", len(got), err)
 	}
 }
 

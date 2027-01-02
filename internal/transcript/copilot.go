@@ -10,10 +10,7 @@ import (
 	"strings"
 )
 
-const (
-	copilotKeep = 200
-	copilotText = 4000
-)
+const copilotKeep = 200
 
 func (r *Reader) copilot(ctx context.Context, s *session, id string) error {
 	if r.Paths.Copilot == "" {
@@ -55,17 +52,31 @@ func (s *session) copilotLine(line []byte) {
 			s.status.Model, s.status.ModelAt = d.Model, rec.Timestamp
 		}
 		if t := strings.TrimSpace(d.Content); t != "" {
-			if len(t) > copilotText {
-				t = strings.ToValidUTF8(t[:copilotText], "") + "…"
-			}
 			s.add(Entry{Role: "worker", Text: t, At: rec.Timestamp})
 		}
 	case "tool.execution_start":
-		s.add(Entry{Role: "tool", Text: toolLine(d.ToolName, d.Arguments), At: rec.Timestamp})
+		s.add(Entry{Role: "tool", Text: workerTool(d.ToolName, d.Arguments), At: rec.Timestamp})
 	}
 	if n := len(s.entries) - copilotKeep; n > 0 {
 		s.entries = slices.Delete(s.entries, 0, n)
 	}
+}
+
+func workerTool(name string, raw json.RawMessage) string {
+	var a struct {
+		Command     string `json:"command"`
+		Path        string `json:"path"`
+		Description string `json:"description"`
+	}
+	_ = json.Unmarshal(raw, &a)
+	what := strings.TrimSpace(cmp.Or(a.Path, a.Description))
+	if strings.TrimSpace(a.Command) != "" {
+		what = cmp.Or(safeCommand(a.Command), "a command")
+	}
+	if what == "" {
+		return name
+	}
+	return name + ": " + what
 }
 
 func toolLine(name string, raw json.RawMessage) string {
