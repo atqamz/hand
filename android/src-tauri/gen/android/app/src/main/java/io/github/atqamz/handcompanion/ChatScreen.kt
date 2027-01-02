@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,7 +37,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -93,8 +94,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
-private val SUPERVISOR_WIDTH = 540.dp
-private val OPERATOR_WIDTH = 560.dp
+private val FAR_INDENT = 32.dp
+private val CHAT_PICTURE_WIDTH = 514.dp
 
 @Composable
 private fun Ring(modifier: Modifier = Modifier) {
@@ -172,14 +173,16 @@ private fun SupervisorBubble(
 ) {
   val hand = LocalHand.current
   val blocks = remember(entry.entry.text) { markdownWithPictures(entry.entry.text) }
-  Column(
-    Modifier.widthIn(max = SUPERVISOR_WIDTH)
-      .background(hand.card, MaterialTheme.shapes.large)
-      .border(1.dp, hand.lineStrong, MaterialTheme.shapes.large)
-      .padding(13.dp, 9.dp, 13.dp, 11.dp)
-  ) {
-    MessageHead(entry.entry, false, zone)
-    if (entry.entry.text.isNotEmpty()) MarkdownBody(blocks, fleet, onTarget)
+  Box(Modifier.fillMaxWidth().padding(end = FAR_INDENT)) {
+    Column(
+      Modifier.width(IntrinsicSize.Max)
+        .background(hand.card, MaterialTheme.shapes.large)
+        .border(1.dp, hand.lineStrong, MaterialTheme.shapes.large)
+        .padding(13.dp, 9.dp, 13.dp, 11.dp)
+    ) {
+      MessageHead(entry.entry, false, zone)
+      if (entry.entry.text.isNotEmpty()) MarkdownBody(blocks, fleet, onTarget, CHAT_PICTURE_WIDTH)
+    }
   }
 }
 
@@ -191,27 +194,25 @@ private fun OperatorBubble(
   onTarget: (ThreadTarget) -> Unit
 ) {
   val hand = LocalHand.current
-  Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-    Box(Modifier.fillMaxWidth(0.88f), contentAlignment = Alignment.CenterEnd) {
-      Column(
-        Modifier.widthIn(max = OPERATOR_WIDTH)
-          .background(
-            hand.fill(Tone.Accent),
-            RoundedCornerShape(
-              HandTokenShapes.radiusLG.dp,
-              HandTokenShapes.radiusLG.dp,
-              HandTokenShapes.radiusSM.dp,
-              HandTokenShapes.radiusLG.dp
-            )
+  Box(Modifier.fillMaxWidth().padding(start = FAR_INDENT), contentAlignment = Alignment.CenterEnd) {
+    Column(
+      Modifier.width(IntrinsicSize.Max)
+        .background(
+          hand.fill(Tone.Accent),
+          RoundedCornerShape(
+            HandTokenShapes.radiusLG.dp,
+            HandTokenShapes.radiusLG.dp,
+            HandTokenShapes.radiusSM.dp,
+            HandTokenShapes.radiusLG.dp
           )
-          .padding(14.dp, 10.dp, 14.dp, 12.dp)
-      ) {
-        MessageHead(entry.entry, true, zone)
-        if (entry.entry.shots.isNotEmpty()) {
-          AttachedBody(fleet, entry.entry.text, entry.entry.shots, onTarget)
-        } else if (entry.entry.text.isNotEmpty()) {
-          Text(shown(entry.entry.text), style = type.bodyMedium)
-        }
+        )
+        .padding(14.dp, 10.dp, 14.dp, 12.dp)
+    ) {
+      MessageHead(entry.entry, true, zone)
+      if (entry.entry.shots.isNotEmpty()) {
+        AttachedBody(fleet, entry.entry.text, entry.entry.shots, onTarget)
+      } else if (entry.entry.text.isNotEmpty()) {
+        Text(shown(entry.entry.text), style = type.bodyMedium)
       }
     }
   }
