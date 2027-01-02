@@ -122,8 +122,12 @@ func TestClaudesThemePickerReadsAsBlocked(t *testing.T) {
 		{"a turn that runs", "claude", "working", asked, "working"},
 	} {
 		agent, status, screen = row.agent, row.status, row.screen
-		if a, err := c.Explain(context.Background(), "5"); err != nil || a.Status != row.want {
-			t.Errorf("%s = %q, %v, want %q", row.name, a.Status, err, row.want)
+		hint := ""
+		if row.want == "blocked" {
+			hint = "choose a text style"
+		}
+		if a, err := c.Explain(context.Background(), "5"); err != nil || a.Status != row.want || a.Hint != hint {
+			t.Errorf("%s = %q %q, %v, want %q %q", row.name, a.Status, a.Hint, err, row.want, hint)
 		}
 	}
 }

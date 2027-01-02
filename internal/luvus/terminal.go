@@ -102,7 +102,7 @@ func (c Client) Explain(ctx context.Context, pane string) (Agent, error) {
 	a := Agent{Pane: r.Pane, Agent: r.Agent, Status: r.Status, Hint: r.StateEvidence.BlockedHint, Session: r.Session.ID}
 	if err == nil && a.Agent == "claude" && (a.Status == "idle" || a.Status == "done") {
 		if s, rerr := c.Read(ctx, pane, ScreenLines); rerr == nil && themePicker(s.Text) {
-			a.Status = "blocked"
+			a.Status, a.Hint = "blocked", "choose a text style"
 		}
 	}
 	return a, err

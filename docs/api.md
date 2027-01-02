@@ -1048,7 +1048,7 @@ The sign-in routes, in `meta.features` as `account_sign_in`, run the harness's o
 
 | Route | Body |
 |---|---|
-| `POST /api/v1/accounts/sign-in` | `{"harness": HARNESS, "account": NAME}`, with `"machine": RUNNER` for an account of a paired runner; makes the folder when it is missing, then starts `codex login`, `claude` in an empty folder, or `claude auth login` |
+| `POST /api/v1/accounts/sign-in` | `{"harness": HARNESS, "account": NAME}`, with `"machine": RUNNER` for an account of a paired runner; makes the folder when it is missing, then starts `codex login`, `claude` for a folder that does not yet note its first questions answered, or `claude auth login` |
 | `POST /api/v1/accounts/sign-in/input` | `{"id": ID}` and one of `"text"` (typed as it is, control characters included), `"paste"` (one paste) or `"key"`: `enter`, `escape`, `tab`, `backtab`, `up`, `down`, `left`, `right`, `home`, `end`, `backspace`, `delete`, `pageup`, `pagedown` |
 | `POST /api/v1/accounts/sign-in/stop` | `{"id": ID}`; ends the program with its helper processes and answers when none is left, after up to two minutes when its terminal server no longer answers; it does not reach a helper that opened a session of its own or, on Windows, one that outlived its program |
 

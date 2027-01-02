@@ -1,6 +1,6 @@
 # Accounts
 
-An account is a name for one folder in which you signed in to Claude or Codex, so that several logins can live side by side. Hand knows the name and the folder. It never reads, copies or deletes the files of a login; of `.claude.json` in a Claude folder it reads one flag, `hasCompletedOnboarding` (see [Sign in](#sign-in)). When you sign in through the window, the Board passes the screen of the harness and what you type or paste through its memory and keeps none of it.
+An account is a name for one folder in which you signed in to Claude or Codex, so that several logins can live side by side. Hand knows the name and the folder. It never reads, copies or deletes the files of a login; of the config file in a Claude folder (`.claude.json`, or its older name `.config.json`) it reads one flag, `hasCompletedOnboarding` (see [Sign in](#sign-in)). When you sign in through the window, the Board passes the screen of the harness and what you type or paste through its memory and keeps none of it.
 
 ## Sign in
 
@@ -13,7 +13,7 @@ An account is a name for one folder in which you signed in to Claude or Codex, s
 
 Start Claude in full, not with `claude auth login`, so that its first-run questions are answered before a worker meets them. A new folder also asks to accept the bypass permissions warning, which a supervisor meets among its first questions. PowerShell keeps the variable, so close that window afterwards.
 
-A sign-in through the window runs Claude in full until Claude Code has noted its first questions answered, as `hasCompletedOnboarding` in the folder's `.claude.json`, also when you are already signed in, and shows signed in only then. A supervisor or worker that meets one of those questions all the same is `blocked`: answer it in the window or with `hand attach`.
+A sign-in through the window runs Claude in full until Claude Code has noted its first questions answered, as `hasCompletedOnboarding` in the folder's `.claude.json` (in `.config.json` instead when the folder has one that is not empty), also when you are already signed in, and shows signed in only then. A supervisor or worker that meets one of those questions all the same is `blocked`: answer it in the window or with `hand attach`. A worker's watcher does not yet record the theme picker, so no `attempt.blocked` follows a worker that stops there.
 
 A Claude Console sign-in without an API key cannot be an account for now.
 

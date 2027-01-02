@@ -270,7 +270,10 @@ func FirstQuestionsAnswered(a Account) bool {
 	if a.Harness != "claude" {
 		return true
 	}
-	b, err := os.ReadFile(filepath.Join(a.Folder, ".claude.json"))
+	b, err := os.ReadFile(filepath.Join(a.Folder, ".config.json"))
+	if err != nil || len(b) == 0 {
+		b, err = os.ReadFile(filepath.Join(a.Folder, ".claude.json"))
+	}
 	var noted struct {
 		Done bool `json:"hasCompletedOnboarding"`
 	}
