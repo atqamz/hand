@@ -266,6 +266,17 @@ func AccountEnviron(environ []string, harness, folder string) []string {
 	return out
 }
 
+func FirstQuestionsAnswered(a Account) bool {
+	if a.Harness != "claude" {
+		return true
+	}
+	b, err := os.ReadFile(filepath.Join(a.Folder, ".claude.json"))
+	var noted struct {
+		Done bool `json:"hasCompletedOnboarding"`
+	}
+	return err == nil && json.Unmarshal(b, &noted) == nil && noted.Done
+}
+
 func AccountFolder(getenv func(string) string, harness, name string) string {
 	if name == "" || name == state.DefaultAccount {
 		return ""

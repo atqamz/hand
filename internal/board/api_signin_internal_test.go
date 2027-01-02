@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -52,6 +54,8 @@ func TestASignInEndsByItself(t *testing.T) {
 		signedIn bool
 		first    []string
 		asks     int
+		answers  time.Duration
+		ended    string
 	}{
 		{name: "no window", lives: 2 * time.Minute, signed: -1, why: "no window"},
 		{name: "a window that stays", lives: 15 * time.Minute, signed: -1, window: true, why: "15 minutes"},
@@ -64,8 +68,20 @@ func TestASignInEndsByItself(t *testing.T) {
 		{name: "one slow answer and a sign-in that fails", lives: 2 * time.Minute, signed: 0, ends: code(1), why: "no window", first: []string{"unknown"}, asks: 1},
 		{name: "one slow answer and a sign-in that ends well", lives: 2 * time.Minute, signed: 0, ends: code(0), why: "no window", signedIn: true, first: []string{"unknown"}, asks: 2},
 		{name: "a status command that hangs later", lives: 2 * time.Minute, signed: 0, why: "no window", first: []string{loginSignedOut, "unknown"}, asks: 2},
+		{name: "signed in with the first questions open", lives: 15 * time.Minute, signed: 0, window: true, why: "15 minutes", answers: -1},
+		{name: "the first questions answered after the login", lives: 15 * time.Minute, signed: 0, window: true, why: "15 minutes", answers: time.Minute, signedIn: true},
+		{name: "the program ends with the first questions open", lives: 2 * time.Minute, signed: 0, ends: code(0), why: "no window", answers: -1, ended: "first questions"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			folder := t.TempDir()
+			answer := func() {
+				if err := os.WriteFile(filepath.Join(folder, ".claude.json"), []byte(`{"hasCompletedOnboarding":true}`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.answers == 0 {
+				answer()
+			}
 			synctest.Test(t, func(t *testing.T) {
 				start, asked := time.Now(), 0
 				b := &Board{o: Options{Logins: func(context.Context, []harness.Account) []LoginState {
@@ -78,7 +94,7 @@ func TestASignInEndsByItself(t *testing.T) {
 					return []LoginState{{State: "not signed in"}}
 				}}}
 				term := &quietTerminal{frames: make(chan luvus.Frame), ended: make(chan error, 1), closed: make(chan struct{})}
-				s := b.startSignIn(harness.Account{Harness: "claude", Name: "work"}, "id", term, func() {})
+				s := b.startSignIn(harness.Account{Harness: "claude", Name: "work", Folder: folder}, "id", term, func() {})
 				term.frames <- luvus.Frame{Text: "secret"}
 				synctest.Wait()
 				if c.ends != nil {
@@ -86,7 +102,19 @@ func TestASignInEndsByItself(t *testing.T) {
 					synctest.Wait()
 					if now, _ := s.read(); now.Running || now.Screen != "secret" || now.Why == "" || now.SignedIn != c.signedIn {
 						t.Fatalf("after the end of the program: running %t, signed in %t, why %q", now.Running, now.SignedIn, now.Why)
+					} else if !strings.Contains(now.Why, c.ended) {
+						t.Fatalf("after the end of the program: why %q, want %q", now.Why, c.ended)
 					}
+				}
+				if c.answers > 0 {
+					for time.Since(start) < c.answers {
+						s.present()
+						time.Sleep(time.Second)
+					}
+					if now, _ := s.read(); now.SignedIn {
+						t.Fatal("signed in before the first questions were answered")
+					}
+					answer()
 				}
 				for time.Since(start) < c.lives-time.Second {
 					if c.window {

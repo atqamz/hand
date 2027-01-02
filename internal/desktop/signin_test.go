@@ -372,11 +372,11 @@ func TestTheEndOfASignIn(t *testing.T) {
 		{"not signed in", func(s *desktop.SignIn) {
 			s.Running, s.Why = false, "the program ended with exit status 1"
 		}, nil,
-			"claude (studio) was not signed in: the program ended with exit status 1.", claudeScreen, "Close", stop, listOfLogins, false},
+			"The sign-in of claude (studio) did not finish: the program ended with exit status 1.", claudeScreen, "Close", stop, listOfLogins, false},
 		{"not signed in, tried again", func(s *desktop.SignIn) { s.Running, s.Why = false, "made up" }, nil,
-			"claude (studio) was not signed in: made up.", claudeScreen, "Try again", again, "Cancel sign-in", true},
+			"The sign-in of claude (studio) did not finish: made up.", claudeScreen, "Try again", again, "Cancel sign-in", true},
 		{"not signed in, tried again in vain", func(s *desktop.SignIn) { s.Running, s.Why = false, "made up" }, madeUpRefusal,
-			"claude (studio) was not signed in: made up.", claudeScreen, "Try again", again, "made up refusal", true},
+			"The sign-in of claude (studio) did not finish: made up.", claudeScreen, "Try again", again, "made up refusal", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := signInFixture(t)
@@ -549,7 +549,7 @@ func TestTheLastScreenIsForgotten(t *testing.T) {
 			app.Show(desktop.AccountsScreen)
 			tt.Frame()
 			tt.Frame()
-			mustText(t, tt, "claude (studio) was not signed in: the program ended with exit status 1.", "Try again")
+			mustText(t, tt, "The sign-in of claude (studio) did not finish: the program ended with exit status 1.", "Try again")
 			if _, ok := tt.Find(openSignIn); ok || tt.HasText("Welcome to Claude Code") {
 				t.Errorf("the page still shows the screen: %q", tt.Texts())
 			}
@@ -686,7 +686,7 @@ func TestAnOpenSignInIsFoundAndFollowed(t *testing.T) {
 		{later(4, "the fourth screen"), nil, "the sixth screen", "the fourth screen"},
 		{later(7, ""), errors.New("made up: no route"), "The screen could not be read: made up: no route", "the fifth screen"},
 		{later(7, "the seventh screen"), nil, "the seventh screen", "could not be read"},
-		{nil, nil, "claude (studio) was not signed in: the Board restarted, or another window closed the sign-in.", "signing in"},
+		{nil, nil, "The sign-in of claude (studio) did not finish: the Board restarted, or another window closed the sign-in.", "signing in"},
 	} {
 		f.mu.Lock()
 		f.si.now, f.si.readErr = c.now, c.readErr

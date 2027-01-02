@@ -71,6 +71,30 @@ func TestLoadAccountsRefusesABadFile(t *testing.T) {
 	}
 }
 
+func TestOnlyAClaudeFolderNotedDoneHasAnsweredTheFirstQuestions(t *testing.T) {
+	for _, row := range []struct {
+		name, harness, file string
+		want                bool
+	}{
+		{"an empty folder", "claude", "", false},
+		{"what the status command leaves", "claude", `{"machineID":"m"}`, false},
+		{"not yet done", "claude", `{"hasCompletedOnboarding":false}`, false},
+		{"done", "claude", `{"hasCompletedOnboarding":true,"theme":"auto"}`, true},
+		{"a broken file", "claude", `{"hasCompletedOnboarding":true`, false},
+		{"codex asks none", "codex", "", true},
+	} {
+		dir := t.TempDir()
+		if row.file != "" {
+			if err := os.WriteFile(filepath.Join(dir, ".claude.json"), []byte(row.file), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := FirstQuestionsAnswered(Account{Harness: row.harness, Name: "work", Folder: dir}); got != row.want {
+			t.Errorf("%s = %t, want %t", row.name, got, row.want)
+		}
+	}
+}
+
 func TestDefaultInsideAnAccountReadsAsInTheShell(t *testing.T) {
 	root, listed, unlisted := t.TempDir(), t.TempDir(), t.TempDir()
 	b, err := json.Marshal(map[string]map[string]string{"claude": {"work": listed}})
