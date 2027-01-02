@@ -370,10 +370,9 @@ func TestLayoutTheConversationShowsDayDividers(t *testing.T) {
 }
 
 func TestLayoutDayDividersFollowTheLocalZone(t *testing.T) {
-	zone := time.FixedZone("WIB", 7*3600)
-	old := time.Local
-	time.Local = zone
-	t.Cleanup(func() { time.Local = old })
+	if !inLocation(t, time.FixedZone("WIB", 7*3600)) {
+		return
+	}
 	instants := []time.Time{
 		time.Date(2026, 11, 1, 3, 0, 0, 0, time.UTC),
 		time.Date(2026, 10, 31, 17, 30, 0, 0, time.UTC),

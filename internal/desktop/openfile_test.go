@@ -126,7 +126,6 @@ func TestASavedFileShowsItsPathAndOffersItsFolder(t *testing.T) {
 }
 
 func TestScenesAVideoWithMissingParts(t *testing.T) {
-	pinZone(t)
 	for _, theme := range []string{"light", "dark"} {
 		name := "216-doc-video-missing-parts-1100x760-" + theme
 		t.Run(name, func(t *testing.T) {

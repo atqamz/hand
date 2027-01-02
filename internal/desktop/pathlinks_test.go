@@ -51,7 +51,6 @@ func addDoc(f *fixture, rel string) {
 
 func pathFixture(t *testing.T, links map[string]string, entries ...desktop.Entry) *fixture {
 	t.Helper()
-	inUTC(t)
 	f := goldenFixture(t)
 	f.fleets[0].Home = installFakeHand(t).home
 	f.features = []string{"events", "links"}

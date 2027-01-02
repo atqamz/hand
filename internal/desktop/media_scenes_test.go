@@ -13,7 +13,6 @@ import (
 func mediaScene(t *testing.T, base, path string, prepare func(*desktop.App),
 	drive func(t *testing.T, app *desktop.App, tt *ui.Tester, dark bool)) {
 	t.Helper()
-	pinZone(t)
 	for _, dark := range []bool{false, true} {
 		name := base + "-1100x760-light"
 		if dark {

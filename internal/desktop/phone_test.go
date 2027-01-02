@@ -654,7 +654,6 @@ func TestAReadStartedBeforeAnActionIsDroppedWhenItLandsAfter(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(theme(dark), func(t *testing.T) {
 			m := phoneFixture(t)
-			inUTC(t)
 			app := newDesktop(func() (desktop.ReadModel, error) { return m, nil })
 			draftDir(t, app)
 			app.Now = func() time.Time { return *m.clock }
@@ -709,7 +708,6 @@ func TestAnActionAnswerThatLandsAfterThePageWasLeftIsDropped(t *testing.T) {
 			partialFailure(m)
 			m.revokeGate = make(chan struct{})
 			m.revokeEntered = make(chan struct{}, 2)
-			inUTC(t)
 			app := newDesktop(func() (desktop.ReadModel, error) { return m, nil })
 			draftDir(t, app)
 			app.Now = func() time.Time { return *m.clock }
@@ -864,7 +862,6 @@ func TestAnUnverifiedFleetIsNamedAboveTheList(t *testing.T) {
 
 func TestTheCompanionRailItemOpensThePhonePage(t *testing.T) {
 	m := phoneFixture(t)
-	inUTC(t)
 	app := newDesktop(func() (desktop.ReadModel, error) { return m, nil })
 	draftDir(t, app)
 	app.Now = func() time.Time { return *m.clock }

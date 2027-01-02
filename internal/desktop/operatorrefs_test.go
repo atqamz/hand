@@ -12,7 +12,6 @@ import (
 
 func transcriptApp(t *testing.T, entries ...desktop.Entry) (*desktop.App, *ui.Tester) {
 	t.Helper()
-	inUTC(t)
 	f := goldenFixture(t)
 	f.fleets[0].Home = installFakeHand(t).home
 	st := f.status[fleetID]
@@ -62,7 +61,6 @@ func TestScenesRefsInTheOperatorMessageAndHandLinesAreLinks(t *testing.T) {
 			name = "dark"
 		}
 		t.Run(name, func(t *testing.T) {
-			inUTC(t)
 			f := goldenFixture(t)
 			tl := f.timeline[fleetID]
 			tl.Entries = []desktop.Entry{

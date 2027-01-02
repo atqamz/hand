@@ -33,7 +33,6 @@ func awaySinceMorning(m *desktop.Machine) {
 
 func atticFixture(t *testing.T) *fixture {
 	t.Helper()
-	inUTC(t)
 	f := signInFixture(t)
 	f.features = append(f.features, "runner_sign_in", "runner_accounts")
 	f.li.far = map[string]desktop.Logins{"attic": {Accounts: []desktop.Login{

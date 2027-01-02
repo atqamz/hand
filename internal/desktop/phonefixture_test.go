@@ -166,7 +166,6 @@ func phoneFixture(t *testing.T) *phoneModel { return newPhoneModel(goldenFixture
 
 func phoneApp(t *testing.T, m *phoneModel) *desktop.App {
 	t.Helper()
-	inUTC(t)
 	app := newDesktop(func() (desktop.ReadModel, error) { return m, nil })
 	draftDir(t, app)
 	app.Now = func() time.Time { return *m.clock }

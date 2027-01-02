@@ -12,18 +12,10 @@ import (
 	"github.com/atqamz/hand/internal/desktop/kit"
 )
 
-func inUTC(t *testing.T) {
-	t.Helper()
-	old := time.Local
-	time.Local = time.UTC
-	t.Cleanup(func() { time.Local = old })
-}
-
 func wake(at, text string) desktop.Entry { return desktop.Entry{Role: "hand", At: at, Text: text} }
 
 func talk(t *testing.T) (*desktop.App, *time.Time) {
 	t.Helper()
-	inUTC(t)
 	f := goldenFixture(t)
 	tl := f.timeline[fleetID]
 	tl.Entries = []desktop.Entry{
@@ -48,7 +40,6 @@ func talk(t *testing.T) (*desktop.App, *time.Time) {
 
 func states(t *testing.T) (*desktop.App, *time.Time) {
 	t.Helper()
-	inUTC(t)
 	f := goldenFixture(t)
 	st := f.status[fleetID]
 	st.Needs = desktop.Needs{}
