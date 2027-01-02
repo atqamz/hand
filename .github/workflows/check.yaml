@@ -206,7 +206,13 @@ jobs:
         if: needs.ci-detect-changes.outputs.go == 'true'
       - run: go vet ./...
         if: needs.ci-detect-changes.outputs.go == 'true'
-      - run: go test -timeout 30m ./...
+      - name: Test every package but internal/cli
+        if: needs.ci-detect-changes.outputs.go == 'true'
+        shell: bash
+        run: |
+          go list ./... | grep -v '/internal/cli$' > "$RUNNER_TEMP/packages"
+          xargs go test -timeout 30m < "$RUNNER_TEMP/packages"
+      - run: go test -timeout 30m -skip '^Test[A-M]' ./internal/cli
         if: needs.ci-detect-changes.outputs.go == 'true'
       - name: Install the Luvus build
         if: needs.ci-detect-changes.outputs.go == 'true'
@@ -217,6 +223,25 @@ jobs:
         if: needs.ci-detect-changes.outputs.go == 'true'
         env:
           HAND_LUVUS_IT: "1"
+
+  macos-split-test:
+    name: "[MacOS] Test CLI (A to M)"
+    needs: ci-detect-changes
+    if: needs.ci-detect-changes.outputs.macos == 'true'
+    runs-on: macos-latest
+    concurrency:
+      group: ${{ github.event_name == 'push' && github.run_attempt == 1 && 'main-macos-split-test' || format('{0}-macos-split-test', github.run_id) }}
+      cancel-in-progress: true
+    env:
+      TMPDIR: /private/tmp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: needs.ci-detect-changes.outputs.go == 'true'
+        with:
+          go-version-file: go.mod
+      - run: go test -timeout 30m -run '^Test[A-M]' ./internal/cli
+        if: needs.ci-detect-changes.outputs.go == 'true'
 
   windows-test:
     name: "[Windows] Test"
@@ -458,7 +483,7 @@ jobs:
 
   ci-gate:
     name: "[CI] Gate"
-    needs: [ci-detect-changes, ci-lint-workflows, linux-test, linux-split-test, macos-test, windows-test, windows-split-test, ci-desktop, ci-iroh, ci-setup, ci-laws, ci-e2e-install, ci-e2e-harness]
+    needs: [ci-detect-changes, ci-lint-workflows, linux-test, linux-split-test, macos-test, macos-split-test, windows-test, windows-split-test, ci-desktop, ci-iroh, ci-setup, ci-laws, ci-e2e-install, ci-e2e-harness]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -470,6 +495,7 @@ jobs:
             true:${{ needs.linux-test.result }}
             true:${{ needs.linux-split-test.result }}
             ${{ needs.ci-detect-changes.outputs.macos }}:${{ needs.macos-test.result }}
+            ${{ needs.ci-detect-changes.outputs.macos }}:${{ needs.macos-split-test.result }}
             ${{ needs.ci-detect-changes.outputs.system }}:${{ needs.windows-test.result }}
             ${{ needs.ci-detect-changes.outputs.system }}:${{ needs.windows-split-test.result }}
             ${{ needs.ci-detect-changes.outputs.desktop }}:${{ needs.ci-desktop.result }}
@@ -791,8 +817,8 @@ jobs:
 
   edge-publish:
     name: "[Edge] Publish"
-    needs: [ci-detect-changes, linux-test, linux-split-test, macos-test, windows-test, windows-split-test]
-    if: ${{ !cancelled() && github.event_name == 'push' && needs.ci-detect-changes.outputs.go == 'true' && needs.linux-test.result == 'success' && needs.linux-split-test.result == 'success' && needs.windows-test.result == 'success' && needs.windows-split-test.result == 'success' && needs.macos-test.result != 'failure' }}
+    needs: [ci-detect-changes, linux-test, linux-split-test, macos-test, macos-split-test, windows-test, windows-split-test]
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.ci-detect-changes.outputs.go == 'true' && needs.linux-test.result == 'success' && needs.linux-split-test.result == 'success' && needs.windows-test.result == 'success' && needs.windows-split-test.result == 'success' && needs.macos-test.result != 'failure' && needs.macos-split-test.result != 'failure' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

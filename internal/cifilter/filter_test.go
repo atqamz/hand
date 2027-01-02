@@ -377,7 +377,7 @@ func TestOnlySystemSpecificChangesRunTheWindowsAndMacOSTests(t *testing.T) {
 		t.Skip("the filter is a bash script; the Linux and macOS jobs run this")
 	}
 	r := repo{t: t}
-	for job, output := range map[string]string{"macos-test": "macos", "windows-test": "system"} {
+	for job, output := range map[string]string{"macos-test": "macos", "macos-split-test": "macos", "windows-test": "system"} {
 		if m := jobIf.FindStringSubmatch(r.jobBody(workflow, job)); m == nil || m[1] != output {
 			t.Errorf("%s does not run on the %s output alone: %q", job, output, m)
 		}
@@ -392,7 +392,7 @@ func TestOnlySystemSpecificChangesRunTheWindowsAndMacOSTests(t *testing.T) {
 			}
 		}
 	}
-	for file, jobs := range map[string][]string{workflow: {"macos-test"}, ".github/workflows/desktop.yaml": {"desktop-smoke", "desktop-window"}} {
+	for file, jobs := range map[string][]string{workflow: {"macos-test", "macos-split-test"}, ".github/workflows/desktop.yaml": {"desktop-smoke", "desktop-window"}} {
 		group := "'main-macos-"
 		if file != workflow {
 			group = "matrix.name == 'macos' && " + group
@@ -404,25 +404,33 @@ func TestOnlySystemSpecificChangesRunTheWindowsAndMacOSTests(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(r.jobBody(workflow, "edge-publish"), "needs.macos-test.result != 'failure' }}") {
-		t.Error("edge-publish does not run when a newer push ended its macOS test")
+	if !strings.Contains(r.jobBody(workflow, "edge-publish"), "needs.macos-test.result != 'failure' && needs.macos-split-test.result != 'failure' }}") {
+		t.Error("edge-publish does not run when a newer push ended its macOS tests")
 	}
-	win, part := r.jobBody(workflow, "windows-test"), r.jobBody(workflow, "windows-split-test")
-	for _, want := range []string{"$packages = go list ./... | Where-Object { $_ -notmatch '/internal/cli$' }\n", "go test -count=1 -timeout 40m $packages\n"} {
-		if !strings.Contains(win, want) {
-			t.Errorf("windows-test leaves out more than internal/cli, or this test no longer understands it: no %q", want)
+	for _, split := range []struct {
+		first, second string
+		packages      []string
+	}{
+		{"macos-test", "macos-split-test", []string{"go list ./... | grep -v '/internal/cli$' > \"$RUNNER_TEMP/packages\"\n", "xargs go test -timeout 30m < \"$RUNNER_TEMP/packages\"\n"}},
+		{"windows-test", "windows-split-test", []string{"$packages = go list ./... | Where-Object { $_ -notmatch '/internal/cli$' }\n", "go test -count=1 -timeout 40m $packages\n"}},
+	} {
+		first, second := r.jobBody(workflow, split.first), r.jobBody(workflow, split.second)
+		for _, want := range split.packages {
+			if !strings.Contains(first, want) {
+				t.Errorf("%s leaves out more than internal/cli, or this test no longer understands it: no %q", split.first, want)
+			}
 		}
-	}
-	skipped := regexp.MustCompile(`-skip '([^'\n]+)' \./internal/cli\n`).FindStringSubmatch(win)
-	if skipped == nil || !strings.Contains(part, "-run '"+skipped[1]+"' ./internal/cli\n") {
-		t.Error("the two Windows jobs do not split internal/cli by one pattern, so a test runs in neither or both")
+		skipped := regexp.MustCompile(`-skip '([^'\n]+)' \./internal/cli\n`).FindStringSubmatch(first)
+		if skipped == nil || !strings.Contains(second, "-run '"+skipped[1]+"' ./internal/cli\n") {
+			t.Errorf("%s and %s do not split internal/cli by one pattern, so a test runs in neither or both", split.first, split.second)
+		}
 	}
 	edge := r.jobBody(workflow, "edge-publish")
 	if m := jobNeeds.FindStringSubmatch(edge); m == nil {
 		t.Error("edge-publish has no needs list")
 	} else {
 		for _, job := range strings.Split(m[1], ", ") {
-			if job != "ci-detect-changes" && job != "macos-test" && !strings.Contains(edge, "needs."+job+".result == 'success'") {
+			if job != "ci-detect-changes" && !strings.HasPrefix(job, "macos-") && !strings.Contains(edge, "needs."+job+".result == 'success'") {
 				t.Errorf("edge-publish does not wait for %s to succeed", job)
 			}
 		}
@@ -721,6 +729,7 @@ func TestReleaseNeedsBothSystemTestsOnTheTaggedCommit(t *testing.T) {
 	done := func(name, conclusion string) string { return job(name, "completed", conclusion, 1) }
 	mac, win, gate := done("[MacOS] Test", "success"), done("[Windows] Test", "success"), done("[CI] Gate", "success")
 	part1 := done("[Windows] Test CLI (A to M)", "success")
+	macPart := done("[MacOS] Test CLI (A to M)", "success")
 	build, window := done("[CI] Desktop / [Companion (MacOS)] Build", "success"), done("[CI] Desktop / [Companion (MacOS)] Window", "success")
 	for _, c := range []struct {
 		name    string
@@ -734,14 +743,16 @@ func TestReleaseNeedsBothSystemTestsOnTheTaggedCommit(t *testing.T) {
 		{"one missing", []string{mac, gate}, []string{"[Windows] Test on c0ffee: missing"}},
 		{"both skipped under a green gate", []string{done("[MacOS] Test", "skipped"), done("[Windows] Test", "skipped"), gate}, []string{"[MacOS] Test on c0ffee: skipped", "[Windows] Test on c0ffee: skipped"}},
 		{"one cancelled", []string{mac, done("[Windows] Test", "cancelled")}, []string{"[Windows] Test on c0ffee: cancelled"}},
+		{"the second macOS job failed", []string{mac, win, done("[MacOS] Test CLI (A to M)", "failure")}, []string{"[MacOS] Test CLI (A to M) on c0ffee: failure"}},
+		{"the second macOS job is missing", []string{mac, win}, []string{"[MacOS] Test CLI (A to M) on c0ffee: missing"}},
 		{"the second Windows job failed", []string{mac, win, done("[Windows] Test CLI (A to M)", "failure")}, []string{"[Windows] Test CLI (A to M) on c0ffee: failure"}},
 		{"the second Windows job is missing", []string{mac, win}, []string{"[Windows] Test CLI (A to M) on c0ffee: missing"}},
 		{"one still running", []string{mac, job("[Windows] Test", "in_progress", "null", 1)}, []string{"[Windows] Test on c0ffee: in_progress"}},
-		{"failed first and then passed", []string{mac, done("[Windows] Test", "failure"), job("[MacOS] Test", "completed", "success", 2), job("[Windows] Test", "completed", "success", 2), job("[Windows] Test CLI (A to M)", "completed", "success", 2), job("[CI] Desktop / [Companion (MacOS)] Build", "completed", "success", 2), job("[CI] Desktop / [Companion (MacOS)] Window", "completed", "success", 2)}, nil},
+		{"failed first and then passed", []string{mac, done("[Windows] Test", "failure"), job("[MacOS] Test", "completed", "success", 2), job("[MacOS] Test CLI (A to M)", "completed", "success", 2), job("[Windows] Test", "completed", "success", 2), job("[Windows] Test CLI (A to M)", "completed", "success", 2), job("[CI] Desktop / [Companion (MacOS)] Build", "completed", "success", 2), job("[CI] Desktop / [Companion (MacOS)] Window", "completed", "success", 2)}, nil},
 		{"no run of a push to main", nil, []string{"[MacOS] Test on c0ffee: missing", "[Windows] Test on c0ffee: missing"}},
 	} {
 		if c.refused == nil && c.name == "all passed" {
-			c.jobs = append(c.jobs, part1, build, window)
+			c.jobs = append(c.jobs, macPart, part1, build, window)
 		}
 		runs := `{"workflow_runs":[{"id":7}]}`
 		if c.jobs == nil {
