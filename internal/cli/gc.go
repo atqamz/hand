@@ -145,7 +145,11 @@ func cmdGC(r *runner, args []string) error {
 		d.Rows("failed", []string{"path", "error"}, frows)
 	}
 	if !*yes && len(found) > 0 {
-		d.Help("Delete with `hand gc --older-than " + *older + " --yes`, which scans again, or name a scope after the flags to delete part of them; briefs/ is never touched, and of memory/ only old handoff copies in " + memory.HandoffArchive + "/")
+		again := "hand gc --older-than " + *older + " --yes"
+		for _, s := range scopes {
+			again += " " + toon.ShellWord(s)
+		}
+		d.Help("Delete with `" + again + "`, which scans again, or name a scope after the flags to delete part of them; briefs/ is never touched, and of memory/ only old handoff copies in " + memory.HandoffArchive + "/")
 	}
 	if err := r.print(&d); err != nil {
 		return err
