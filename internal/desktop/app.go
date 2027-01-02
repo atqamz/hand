@@ -251,6 +251,7 @@ type App struct {
 	shotBusy  bool
 	shotGen   int
 	picSeq    int
+	balloonW  float32
 
 	docPics      map[string]*docPicture
 	docSizes     map[string]pictureSize

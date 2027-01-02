@@ -24,6 +24,10 @@ type chatWindow struct {
 	built     map[string]bool
 	anchor    string
 	anchorTop float32
+	anchorH   float32
+	anchorAt  float32
+	column    float32
+	reflow    int
 	lead      float32
 	offset    float32
 	still     int
@@ -56,6 +60,11 @@ func (a *App) chatRows(c *ui.Context, k kit.Colors, p palette, column float32, l
 	n := len(rows)
 	if w.height == nil {
 		w.height = map[string]float32{}
+	}
+	if column != w.column {
+		w.column, w.reflow = column, chatStill
+	} else if w.reflow > 0 {
+		w.reflow--
 	}
 	head := float32(0)
 	if a.Timeline.Older > 0 {
@@ -93,7 +102,7 @@ func (a *App) chatRows(c *ui.Context, k kit.Colors, p palette, column float32, l
 		}
 		h, ok := w.height[key]
 		if !ok {
-			h = a.estimateRow(r)
+			h = a.estimateRow(r, column)
 		}
 		heights[i], tops[i+1] = h, tops[i]+gap+h
 	}
@@ -125,6 +134,9 @@ func (a *App) chatRows(c *ui.Context, k kit.Colors, p palette, column float32, l
 	} else {
 		if i, ok := at[w.anchor]; ok {
 			w.lead -= head + tops[i] - w.anchorTop
+			if w.reflow > 0 && w.anchorH > 0 {
+				w.lead -= w.anchorAt * (heights[i]/w.anchorH - 1)
+			}
 		}
 		if w.lead != 0 && !w.toEnd && (w.still >= chatStill || a.scroll.Y < view) {
 			a.scroll.Y = max(a.scroll.Y-w.lead, 0)
@@ -136,6 +148,7 @@ func (a *App) chatRows(c *ui.Context, k kit.Colors, p palette, column float32, l
 		for i := range rows {
 			if rows[i].Day == "" && tops[i+1] > y {
 				w.anchor, w.anchorTop = keys[i], head+tops[i]
+				w.anchorH, w.anchorAt = heights[i], max(y-(tops[i+1]-heights[i]), 0)
 				break
 			}
 		}
@@ -324,7 +337,7 @@ func rowKey(r row) string {
 	return entryKey(r.Entry)
 }
 
-func (a *App) estimateRow(r row) float32 {
+func (a *App) estimateRow(r row, column float32) float32 {
 	e := r.Entry
 	line := float32(kit.Caption.Line + kit.Space6)
 	switch {
@@ -340,7 +353,8 @@ func (a *App) estimateRow(r row) float32 {
 	case e.Text == "" && len(e.Shots) == 0:
 		return line
 	}
-	lines := 1 + strings.Count(e.Text, "\n") + len(e.Text)/60
+	perLine := max(int(column-balloonIndent-2*sideInset)/8, 20)
+	lines := 1 + strings.Count(e.Text, "\n") + len(e.Text)/perLine
 	h := kit.Space8 + 9 + float32(lines)*kit.Chat.Line
 	if r.ModelChanged {
 		h += line + kit.Space6

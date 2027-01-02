@@ -160,12 +160,11 @@ func (a *App) chatPane(c *ui.Context, k kit.Colors, p palette) {
 		if !reading && a.scroll.Y == math.MaxFloat32 {
 			a.scroll.Y = a.scroll.MaxY
 		}
-		m := composerMargin(width)
-		column := max(width-2*m, 0)
+		column := max(width-2*chatSide, 0)
 		var item ui.Element
 		feed := ui.Column(c.Key("feed")).Grow(1).MinHeight(0).Bind(&a.feedBox)
 		feed.Children(func() {
-			scroll := ui.Scroll(c.Key("chat-scroll")).Label("The conversation").Grow(1).Padding(kit.Space16, m, 0).TrackScroll(&a.scroll)
+			scroll := ui.Scroll(c.Key("chat-scroll")).Label("The conversation").Grow(1).Padding(kit.Space16, chatSide, 0).TrackScroll(&a.scroll)
 			held := max(scroll.Bounds().H-32, 0)
 			if held != a.chatH {
 				a.chatH = held
@@ -194,7 +193,7 @@ func (a *App) chatPane(c *ui.Context, k kit.Colors, p palette) {
 					end.ScrollIntoView()
 				}
 			})
-			ui.Box(c).Absolute().Top(0).Left(m).Right(m).Height(kit.Space16).
+			ui.Box(c).Absolute().Top(0).Left(chatSide).Right(chatSide).Height(kit.Space16).
 				Gradient(k.Chat, k.Chat.Alpha(0), 180).IgnoreInput(true)
 		})
 		if top := feed.Bounds().Y; top != a.feedTop {

@@ -227,9 +227,10 @@ func (a *App) timelineEntries(c *ui.Context, k kit.Colors, p palette, log ui.Ele
 }
 
 const (
-	captionGap = 9
-	timeGap    = 13
-	sideInset  = 14
+	captionGap    = 9
+	timeGap       = 13
+	sideInset     = 14
+	balloonIndent = 32
 )
 
 func (a *App) timelineRow(c *ui.Context, k kit.Colors, p palette, column float32, r row) {
@@ -369,7 +370,7 @@ func (a *App) message(c *ui.Context, k kit.Colors, column float32, r row) {
 		FontSize: kit.Chat.Size, LineHeight: kit.Chat.Line / kit.Chat.Size,
 		Text: fg, Link: k.Accent, CodeBlockBackground: kit.BalloonCode(k),
 	}
-	most := min(column, float32(kit.BalloonMost))
+	most := max(column-balloonIndent, 0)
 	var beside float32
 	if spans := a.lastLine(c, e, parts, placed, reply); spans != nil && !rightToLeft(spans) {
 		beside = besideTime(c, most-2*sideInset, spans, stamp)
@@ -390,6 +391,8 @@ func (a *App) message(c *ui.Context, k kit.Colors, column float32, r row) {
 			box.MinWidth(min(float32(math.Ceil(float64(beside)))+2*sideInset, most))
 		}
 		kit.Balloon(box, you, fill, line)
+		a.balloonW = max(most-2*sideInset, 0)
+		defer func() { a.balloonW = 0 }()
 		box.Children(func() {
 			switch {
 			case e.Text == "":

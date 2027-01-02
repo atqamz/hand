@@ -39,6 +39,9 @@ func (a *App) withLinkBlock(prev func(*ui.Context, *parser.Document, int) bool) 
 		if prev != nil && prev(c, d, i) {
 			return true
 		}
+		if a.balloonW > 0 && d.Block(i).Kind == parser.Table {
+			return a.chatTable(c, d, i)
+		}
 		return a.linkBlock(c, d, i)
 	}
 }
@@ -161,7 +164,18 @@ func (a *App) linkBlock(c *ui.Context, d *parser.Document, i int) bool {
 		base.size = heading.Size * th.FontSize
 		base.color = heading.Color
 	}
-	md := &mdBuild{th: &th, in: in, onLink: a.md.OnLink}
+	el := a.inlineText(c, &th, in, base)
+	if b.Kind == parser.Heading {
+		el.Role(ui.RoleHeading).Level(b.Level)
+		if heading.Rule {
+			el.BorderWidth(0, 0, 1, 0).BorderColor(th.Rule).Padding(0, 0, th.FontSize*0.3, 0)
+		}
+	}
+	return true
+}
+
+func (a *App) inlineText(c *ui.Context, th *markdown.Theme, in []parser.Inline, base mdStyle) ui.Element {
+	md := &mdBuild{th: th, in: in, onLink: a.md.OnLink}
 	md.inlines(0, len(in), base, -1)
 	pieces := md.pieces
 	offsets := make([]int, len(pieces))
@@ -219,13 +233,7 @@ func (a *App) linkBlock(c *ui.Context, d *parser.Document, i int) bool {
 	if menu := kit.LinkMenu(hits, func(m *ui.Menu, dest string) { a.linkMenu(c, dest)(m) }); menu != nil {
 		el = el.ContextMenu(menu)
 	}
-	if b.Kind == parser.Heading {
-		el.Role(ui.RoleHeading).Level(b.Level)
-		if heading.Rule {
-			el.BorderWidth(0, 0, 1, 0).BorderColor(th.Rule).Padding(0, 0, th.FontSize*0.3, 0)
-		}
-	}
-	return true
+	return el
 }
 
 func (b *mdBuild) piece(link int) *mdPiece {

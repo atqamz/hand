@@ -884,12 +884,11 @@ func (a *App) notices(c *ui.Context, k kit.Colors, p palette) {
 		switch {
 		case !chat:
 		case a.narrow:
-			side := composerMargin(a.pageWidth(c))
 			if a.Screen == BoardScreen && a.openFeedback() {
-				ui.Column(c).Padding(kit.Space20, side, 0).Children(func() { a.openCard(c, p) })
+				ui.Column(c).Padding(kit.Space20, chatSide, 0).Children(func() { a.openCard(c, p) })
 			}
 			if a.Err != "" && !a.errScreen {
-				ui.Column(c).Padding(kit.Space20, side, 0).Children(func() { a.errorCard(c, p) })
+				ui.Column(c).Padding(kit.Space20, chatSide, 0).Children(func() { a.errorCard(c, p) })
 			}
 		case a.Screen == BoardScreen && a.openFeedback() || a.boardErr() != "" || a.readingBoard():
 			ui.Column(c).Shrink(0).Gap(kit.Space16).Padding(kit.Space16, kit.Space16, 0).Selectable().Children(func() {
@@ -936,12 +935,10 @@ func (a *App) boardScrollArea(c *ui.Context, label string) ui.Element {
 func (a *App) narrowPanes(c *ui.Context, k kit.Colors, p palette, items []Need) {
 	box := ui.Column(c).Grow(1).MinHeight(0)
 	box.Children(func() {
-		w, _ := c.Size()
 		m := a.pageMargin(c)
 		if a.tab() == tabChat {
-			side := composerMargin(w)
 			if a.limited() {
-				ui.Scroll(c).Shrink(0).MaxHeight(blockedMax).Padding(kit.Space16, side, 0).Children(func() {
+				ui.Scroll(c).Shrink(0).MaxHeight(blockedMax).Padding(kit.Space16, chatSide, 0).Children(func() {
 					ui.Column(c).Gap(kit.Space8).Children(func() { a.limitCards(c, p) })
 				})
 			}

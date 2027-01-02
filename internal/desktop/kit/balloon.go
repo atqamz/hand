@@ -3,7 +3,6 @@ package kit
 import "github.com/egoist/mygo/ui"
 
 const (
-	BalloonMost   = 500
 	balloonCorner = 14
 	balloonBend   = 0.4477
 	tailAt        = 14
