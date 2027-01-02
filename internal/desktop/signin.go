@@ -191,7 +191,9 @@ func (a *App) loadSigned(machine string) {
 		a.loadLogins()
 		return
 	}
-	a.machineLogins(machine).fresh = false
+	far := a.machineLogins(machine)
+	far.gen++
+	far.busy, far.fresh = false, false
 }
 
 func (a *App) startSignIn(harness, account, machine string) {

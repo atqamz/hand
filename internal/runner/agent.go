@@ -209,6 +209,12 @@ func (a *Agent) connect(ctx context.Context) (connected bool, err error) {
 
 	events := make(chan event, 256)
 	idle := answerWait
+	var notice atomic.Pointer[string]
+	tell := func() {
+		if id := notice.Swap(nil); id != nil && a.SignIn != nil {
+			a.SignIn(*id)
+		}
+	}
 	go func() {
 		defer close(events)
 		sc := bufio.NewScanner(res.Body)
@@ -230,8 +236,11 @@ func (a *Agent) connect(ctx context.Context) (connected bool, err error) {
 					var in struct {
 						ID string `json:"id"`
 					}
-					if a.SignIn != nil && a.live.Load() != nil && json.Unmarshal(e.data, &in) == nil && in.ID != "" {
-						a.SignIn(in.ID)
+					if json.Unmarshal(e.data, &in) == nil && in.ID != "" {
+						notice.Store(&in.ID)
+						if a.live.Load() != nil {
+							tell()
+						}
 					}
 				} else if e.name != "beat" && e.name != "" {
 					e.read = a.now()
@@ -274,6 +283,7 @@ func (a *Agent) connect(ctx context.Context) (connected bool, err error) {
 				}
 				connected = true
 				a.live.Store(&l)
+				tell()
 				a.note(LinkConnected, "")
 				a.said = ""
 				a.say(fmt.Sprintf("connected to fleet %s as runner %s", g.FleetName, g.Name))

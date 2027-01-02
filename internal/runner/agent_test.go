@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,13 +24,20 @@ type orderWork struct {
 	ages  []time.Duration
 	first func()
 	given OrderGiven
+	greet func()
 }
 
 func (*orderWork) Items(context.Context) ([]state.RunnerItem, error) { return nil, nil }
 func (*orderWork) Trim(context.Context, int64) error                 { return nil }
-func (*orderWork) Rebase(context.Context, int64) error               { return nil }
 func (*orderWork) Files(context.Context) ([]state.ReportFile, error) { return nil, nil }
 func (*orderWork) OpenFile(state.ReportFile) (*os.File, error)       { return nil, os.ErrNotExist }
+func (w *orderWork) Rebase(context.Context, int64) error {
+	if w.greet != nil {
+		w.greet()
+	}
+	return nil
+}
+
 func (*orderWork) SettleFile(context.Context, state.ReportFile, string) error {
 	return nil
 }
@@ -166,6 +174,61 @@ func TestAnAccountOrderThatLayInTheConnectionIsNotFresh(t *testing.T) {
 				t.Fatalf("ages = %v, want %v", work.ages, c.ages)
 			}
 		})
+	}
+}
+
+func TestASignInNoticeWaitsForTheGreetingAndForNoOrder(t *testing.T) {
+	running := make(chan struct{})
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			fmt.Fprint(w, "event: hello\ndata: {\"host\":\"v1\"}\n\nevent: order\ndata: {\"id\":\"o1\",\"kind\":\"attempt.send\",\"body\":{}}\n\nevent: sign-in\ndata: {\"id\":\"s1\"}\n\nevent: order\ndata: {\"id\":\"o2\",\"kind\":\"attempt.send\",\"body\":{}}\n\n")
+			w.(http.Flusher).Flush()
+			select {
+			case <-running:
+				fmt.Fprint(w, "event: sign-in\ndata: {\"id\":\"s2\"}\n\n")
+				w.(http.Flusher).Flush()
+			case <-r.Context().Done():
+			}
+			<-r.Context().Done()
+		}
+	}))
+	t.Cleanup(host.Close)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	var clock atomic.Int64
+	read, told := make(chan struct{}), make(chan string, 2)
+	work := &orderWork{stop: cancel, got: make(chan error, 1), greet: func() {
+		select {
+		case <-read:
+		case <-ctx.Done():
+		}
+		if len(told) != 0 {
+			t.Error("a notice was told before the greeting was done")
+		}
+	}}
+	work.first = func() {
+		close(running)
+		for _, want := range []string{"s1", "s2"} {
+			select {
+			case got := <-told:
+				if got != want {
+					t.Errorf("the notice = %q, want %q", got, want)
+				}
+			case <-ctx.Done():
+				t.Errorf("the notice %s did not come while an order ran", want)
+			}
+		}
+	}
+	a := &Agent{Version: "v1", Work: work, Log: func(string) {}, SignIn: func(id string) { told <- id }, Dial: func(context.Context, remote.Link, string) (string, func(), error) {
+		return strings.TrimPrefix(host.URL, "http://"), func() {}, nil
+	}, clock: func() Moment {
+		if clock.Add(1) == 4 {
+			close(read)
+		}
+		return Moment{}
+	}}
+	a.Run(ctx)
+	if len(work.ages) != 1 {
+		t.Fatalf("%d orders ran, want 1", len(work.ages))
 	}
 }
 

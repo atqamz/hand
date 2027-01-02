@@ -69,6 +69,7 @@ type machineSignIn struct {
 	lost    bool
 	why     string
 	left    string
+	screen  int64
 	steps   int64
 	took    int64
 	refused bool
@@ -143,13 +144,12 @@ func (m *machineSignIn) give(ctx context.Context, in apiSignInBody) error {
 
 func (m *machineSignIn) Close() error {
 	m.change(func() { m.stop, m.waiting = true, nil })
-	ended := m.await(context.Background(), signInEnds, func() bool { return m.closed || m.lost || !m.claimed })
+	if !m.await(context.Background(), signInEnds, func() bool { return m.closed || m.lost || !m.opened }) {
+		return fmt.Errorf("%s did not say that it ended; it ends there by itself after 2 minutes without this computer", m.runner.Name)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	switch {
-	case !ended:
-		return fmt.Errorf("%s did not say that it ended; it ends there by itself after 2 minutes without this computer", m.runner.Name)
-	case m.left != "":
+	if m.left != "" {
 		return errors.New(m.runner.Name + ": " + m.left)
 	}
 	return nil
@@ -311,8 +311,10 @@ func (b *Board) apiRunnerSignInScreen(w http.ResponseWriter, r *http.Request) {
 			if !m.opened {
 				return
 			}
+		} else if in.Revision <= m.screen {
+			return
 		}
-		m.opened = true
+		m.opened, m.screen = true, in.Revision
 		m.shown.update(func(v *APISignIn) {
 			if !v.Running {
 				return
