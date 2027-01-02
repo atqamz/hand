@@ -186,6 +186,37 @@ class DecisionModelTest {
   }
 
   @Test
+  fun theSendButtonIsOffUntilThereIsAnAnswerAndNamesIt() {
+    val options =
+      listOf(
+        ChoiceOption("1", "Pin", "", "1. Pin"),
+        ChoiceOption("2", "Track", "", "2. Track"),
+        ChoiceOption("3", "Other", "", "3. Other", other = true)
+      )
+    val open = DecisionState(DecisionDetail(DecisionInfo("open", "Which?"), DecisionTask("t1", "Pin"), "", options))
+    val multi = open.copy(detail = open.detail!!.copy(decision = DecisionInfo("open", "Which?", multi = true)))
+    val free = open.copy(detail = open.detail!!.copy(options = emptyList()))
+    val photo = listOf(Attached("1-a.jpg", "a.jpg", "image", 1))
+    listOf(
+      open to "off Pick one",
+      open.copy(note = "  ") to "off Pick one",
+      open.copy(picked = "1") to "on Send: Pin",
+      open.copy(picked = "1", sending = true) to "on Sending…",
+      open.copy(picked = "3") to "off Write your answer",
+      open.copy(picked = "3", note = "later") to "on Send your own answer",
+      open.copy(note = "later") to "on Send your own answer",
+      open.copy(pictures = true, attached = photo) to "on Send your own answer",
+      open.copy(attached = photo) to "off Pick one",
+      multi to "off Pick one or more",
+      multi.copy(picks = listOf("2", "1")) to "on Send: Pin, Track",
+      free to "off Write your answer",
+      free.copy(note = "later") to "on Send answer"
+    ).forEach { (state, want) ->
+      assertEquals(want, (if (state.ready) "on " else "off ") + state.sendLabel)
+    }
+  }
+
+  @Test
   fun aNoteAloneIsAnAnswer() {
     val board = DecisionBoard()
     val model = modelOf(board).loaded()

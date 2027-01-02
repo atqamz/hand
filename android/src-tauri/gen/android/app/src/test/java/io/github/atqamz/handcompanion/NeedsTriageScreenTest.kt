@@ -584,7 +584,7 @@ class NeedsTriageScreenTest {
       queue("decision:d12", decisionNeed),
       { ChoiceForm("d12", picking, {}, {}, {}, {}) {} }
     ) {
-      listOf("Pin 0.14.2", "Track 0.14.x", "Send answer", "Open d12").forEach {
+      listOf("Pin 0.14.2", "Track 0.14.x", "Send: Track 0.14.x", "Open d12").forEach {
         assertTrue(it, size(it).second >= 48f)
       }
     }

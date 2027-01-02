@@ -4,6 +4,8 @@ The release job takes the section of the tag's version as the release notes; a t
 
 ## 0.2.0
 
+- A question shows its warning before the choices: the first sentence and every sentence with bold text stay open, and a fold names how many more words and which amounts of money it hides.
+- The Send button of a question is off until there is an answer, and it names the picked choice.
 - With a second machine paired, the Tasks tab names each worker's machine, says **unreachable** for a running task whose machine is not heard, and has a **Machines** list.
 - Needs shows when a Claude account is at your own share of the week, when more opens and which workers wait.
 - A task, report, decision and attempt page has **Ask about this**: it puts `About <ref>: ` into the Chat draft and opens Chat.

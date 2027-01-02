@@ -108,6 +108,8 @@ internal class Taps(private val view: View) {
     checkNotNull(field.config[SemanticsActions.OnImeAction].action).invoke()
   }
 
+  fun state(label: String) = nodes().first { label in names(it) }.config.getOrNull(SemanticsProperties.StateDescription)
+
   fun disabled(label: String) =
     nodes().first { label in names(it) && SemanticsActions.OnClick in it.config }
       .config.contains(SemanticsProperties.Disabled)

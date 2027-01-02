@@ -93,6 +93,19 @@ data class DecisionState(
   val attachError: String = ""
 ) {
   val answered = detail != null && detail.decision.status != "open"
+  private val multi = detail?.decision?.multi == true
+  val chosen = detail?.options.orEmpty().filter { if (multi) it.key in picks else it.key == picked }
+  val other = chosen.any { it.other }
+  val ready = !((chosen.isEmpty() || other) && note.isBlank() && (chosen.isNotEmpty() || !pictures || attached.isEmpty()))
+  val sendLabel =
+    when {
+      sending -> "Sending…"
+      !ready && (other || detail?.options.isNullOrEmpty()) -> "Write your answer"
+      !ready -> if (multi) "Pick one or more" else "Pick one"
+      detail?.options.isNullOrEmpty() -> "Send answer"
+      chosen.all { it.other } -> "Send your own answer"
+      else -> "Send: " + chosen.joinToString(", ") { it.label }
+    }
 }
 
 interface Drafts {
@@ -308,18 +321,15 @@ class DecisionModel(
     val detail = now.detail ?: return
     if (now.sending || now.answered) return
     val multi = detail.decision.multi
-    val chosen =
-      if (multi) detail.options.filter { it.key in now.picks }
-      else listOfNotNull(detail.options.firstOrNull { it.key == now.picked })
+    val chosen = now.chosen
     val pick = if (multi) null else chosen.firstOrNull()
-    val other = chosen.any { it.other }
     val note = now.note.trim()
     if (now.uploading.isNotEmpty()) {
       mutableState.update { it.copy(message = "Wait for the picture to upload.") }
       return
     }
     val files = now.attached.takeIf { now.pictures }.orEmpty()
-    if ((chosen.isEmpty() || other) && note.isEmpty() && (chosen.isNotEmpty() || files.isEmpty())) {
+    if (!now.ready) {
       val message =
         if (chosen.isEmpty() && detail.options.isNotEmpty()) "Pick an option or write an answer."
         else "Write your answer."
