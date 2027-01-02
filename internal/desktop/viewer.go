@@ -511,7 +511,11 @@ func (a *App) attemptSections(c *ui.Context, k kit.Colors, p palette) {
 						ui.Badge(c, "queued").Background(p.neutralBG).TextColor(p.neutral)
 					}
 				})
-				a.markdown(c, shownText(turn.Text))
+				if turn.Role == "tool" {
+					ui.Text(c, shownText(turn.Text)).FontSize(kit.Body.Size)
+				} else {
+					a.markdown(c, shownText(turn.Text))
+				}
 			})
 		}
 		if at.Transcript.More {
