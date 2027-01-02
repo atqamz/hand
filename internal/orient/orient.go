@@ -31,6 +31,7 @@ type Budget struct {
 	MemoryBytes int
 	TitleBytes  int
 	Bytes       int
+	FullBytes   int
 }
 
 const (
@@ -38,13 +39,13 @@ const (
 	folderFiles = 500
 )
 
-var DefaultBudget = Budget{Active: 15, Inbox: 10, Decisions: 15, Reports: 10, Closable: 5, Events: 10, Changes: 20, ShortBytes: 3000, MemoryBytes: 4000, TitleBytes: 50, Bytes: 6000}
+var DefaultBudget = Budget{Active: 15, Inbox: 10, Decisions: 15, Reports: 10, Closable: 5, Events: 10, Changes: 20, ShortBytes: 3000, MemoryBytes: 4000, TitleBytes: 50, Bytes: 6000, FullBytes: 10000}
 
-const maxTopics = 12
+const maxTopics = 24
 
 type operatorMemory struct {
 	core       memory.Core
-	lines      []string
+	path       string
 	budget     int
 	topics     [][]string
 	topicTotal int
@@ -248,7 +249,7 @@ func Build(ctx context.Context, st *state.Store, home, pane string, watch, manag
 		return nil, err
 	}
 	topics, topicTotal := memory.Topics(home, maxTopics)
-	om := &operatorMemory{core: core, lines: core.Lines, budget: b.MemoryBytes, topicTotal: topicTotal}
+	om := &operatorMemory{core: core, path: filepath.Join(home, "memory", memory.OperatorFile), budget: b.MemoryBytes, topicTotal: topicTotal}
 	for _, t := range topics {
 		om.topics = append(om.topics, []string{t.File, strconv.FormatInt(t.Bytes, 10), Clip(t.Title, b.TitleBytes)})
 	}
@@ -264,37 +265,22 @@ func Build(ctx context.Context, st *state.Store, home, pane string, watch, manag
 	if inboxParked {
 		inboxFields = append(inboxFields, "parked")
 	}
-	sections := []*section{
-		{"active", activeFields, activeRows, counts[state.StatusActive], "hand task list --status active --limit 500"},
-		{"open_decisions", []string{"id", "task", "question"}, decisionRows, openTotal, "hand decision list --limit 500"},
-		{"unacked_reports", []string{"id", "attempt", "status", "summary"}, reportRows, unacked, "hand report list --unacked --limit 500"},
-		closable,
-		{"inbox", inboxFields, inboxRows, counts[state.StatusInbox], "hand task list --status inbox --limit 500"},
-		{"recent", eventFields, eventRows, len(eventRows), ""},
-	}
+	var rules toon.Doc
+	om.rules(&rules)
+	limit := min(b.Bytes+len(rules.String()), b.FullBytes)
+	activeSection := &section{"active", activeFields, activeRows, counts[state.StatusActive], "hand task list --status active --limit 500"}
+	decisionSection := &section{"open_decisions", []string{"id", "task", "question"}, decisionRows, openTotal, "hand decision list --limit 500"}
+	reportSection := &section{"unacked_reports", []string{"id", "attempt", "status", "summary"}, reportRows, unacked, "hand report list --unacked --limit 500"}
+	inboxSection := &section{"inbox", inboxFields, inboxRows, counts[state.StatusInbox], "hand task list --status inbox --limit 500"}
+	recentSection := &section{"recent", eventFields, eventRows, len(eventRows), ""}
+	timerSection := &section{"timers", []string{"id", "due", "note"}, timerRows, len(timerRows), "hand wake list"}
+	sections := []*section{activeSection, decisionSection, reportSection, closable, inboxSection, recentSection}
+	giveWay := []*section{activeSection, reportSection, closable, inboxSection, timerSection, recentSection}
 	for {
-		d := render(home, f, move, supervisor, you, turn, watch, managed, resumable, counts, offerCount(parked), cursor, unwatched, unwatchedTotal, timerRows, limits, folder, artifacts, kept, silent, gcCommand, sections, om)
-		if len(d.String()) < b.Bytes {
+		d := render(home, f, move, supervisor, you, turn, watch, managed, resumable, counts, offerCount(parked), cursor, unwatched, unwatchedTotal, timerSection, limits, folder, artifacts, kept, silent, gcCommand, sections, om)
+		if len(d.String()) < limit || !dropOffer(inboxSection, len(work)) && !dropLast(giveWay) {
 			return d, nil
 		}
-		if dropOffer(sections[4], len(work)) {
-			continue
-		}
-		if len(om.topics) > 0 {
-			om.topics = om.topics[:len(om.topics)-1]
-			continue
-		}
-		if dropLast(sections[5:]) {
-			continue
-		}
-		if len(om.lines) > 0 {
-			om.lines = om.lines[:len(om.lines)-1]
-			continue
-		}
-		if dropLast(sections[:5]) {
-			continue
-		}
-		return d, nil
 	}
 }
 
@@ -784,7 +770,7 @@ func dropLast(sections []*section) bool {
 	return false
 }
 
-func render(home string, f state.Fleet, move, supervisor, you string, turn Turn, watch, managed, resumable bool, counts map[string]int, offers int, cursor int64, unwatched state.Unwatched, unwatchedTotal int, timers, limits [][]string, folder, artifacts, kept, silent, gcCommand string, sections []*section, om *operatorMemory) *toon.Doc {
+func render(home string, f state.Fleet, move, supervisor, you string, turn Turn, watch, managed, resumable bool, counts map[string]int, offers int, cursor int64, unwatched state.Unwatched, unwatchedTotal int, timers *section, limits [][]string, folder, artifacts, kept, silent, gcCommand string, sections []*section, om *operatorMemory) *toon.Doc {
 	var d toon.Doc
 	d.Field("home", home)
 	d.Field("fleet", f.Name+" ("+f.ID+")")
@@ -824,8 +810,10 @@ func render(home string, f state.Fleet, move, supervisor, you string, turn Turn,
 		}
 		d.Field("unwatched_idle", unwatched.IdleFor())
 	}
-	if len(timers) > 0 {
-		d.Rows("timers", []string{"id", "due", "note"}, timers)
+	om.rules(&d)
+	om.index(&d)
+	if timers.total > 0 {
+		timers.write(&d)
 	}
 	if len(limits) > 0 {
 		d.Rows("limits", limitFields(limits), limits)
@@ -846,41 +834,14 @@ func render(home string, f state.Fleet, move, supervisor, you string, turn Turn,
 		d.Field("unreachable", silent)
 	}
 	for _, s := range sections {
-		if len(s.rows) > 0 || s.name != "closable" {
-			d.Rows(s.name, s.fields, s.rows)
-		}
-		if s.cmd != "" && len(s.rows) < s.total {
-			d.Field(s.name+"_more", fmt.Sprintf("%d of %d shown; run `%s`", len(s.rows), s.total, s.cmd))
-		}
-	}
-	d.List("operator_memory", om.lines)
-	over := len(om.lines) < om.core.Total
-	split := over && om.core.Bytes > om.budget
-	if over {
-		largest := make([]string, len(om.core.Largest))
-		for i, l := range om.core.Largest {
-			largest[i] = fmt.Sprintf("%d=%d", l.N, l.Bytes)
-		}
-		advice := "split it, see the secondhand skill"
-		if !split {
-			advice = "within budget, cut by the output size cap"
-		}
-		d.Field("operator_memory_over", fmt.Sprintf("%d bytes, budget %d; %d of %d lines shown; largest: %s; %s", om.core.Bytes, om.budget, len(om.lines), om.core.Total, strings.Join(largest, ", "), advice))
-	}
-	if om.topicTotal > 0 {
-		if len(om.topics) > 0 {
-			d.Rows("operator_topics", []string{"file", "bytes", "title"}, om.topics)
-		}
-		if len(om.topics) < om.topicTotal {
-			d.Field("operator_topics_more", fmt.Sprintf("%d of %d shown; list memory/operator/", len(om.topics), om.topicTotal))
-		}
+		s.write(&d)
 	}
 	help := []string{"Capture every new request first: `hand task add --goal TEXT PROJECT TITLE`",
 		"Ask the operator only through `hand decision ask TASK QUESTION`"}
 	if !managed {
 		help = append(help, "Wait for workers without polling: `hand wait --after CURSOR` (needs `hand watch` running)")
 	}
-	if split {
+	if om.over() {
 		help = append(help, "Operator memory is over budget: before dispatching, split it as the secondhand skill says; the operator approves the new core through `hand decision ask TASK QUESTION`")
 	}
 	if resumable {
@@ -900,6 +861,45 @@ func render(home string, f state.Fleet, move, supervisor, you string, turn Turn,
 	}
 	d.Help(help...)
 	return &d
+}
+
+func (s *section) write(d *toon.Doc) {
+	if len(s.rows) > 0 || s.name != "closable" {
+		d.Rows(s.name, s.fields, s.rows)
+	}
+	if len(s.rows) >= s.total {
+		return
+	}
+	more := fmt.Sprintf("%d of %d shown", len(s.rows), s.total)
+	if s.cmd != "" {
+		more += "; run `" + s.cmd + "`"
+	}
+	d.Field(s.name+"_more", more)
+}
+
+func (om *operatorMemory) over() bool { return len(om.core.Lines) < om.core.Total }
+
+func (om *operatorMemory) rules(d *toon.Doc) {
+	if om.over() {
+		largest := make([]string, len(om.core.Largest))
+		for i, l := range om.core.Largest {
+			largest[i] = fmt.Sprintf("%d=%d", l.N, l.Bytes)
+		}
+		d.Field("operator_memory_over", fmt.Sprintf("RULES ARE MISSING: %d of %d lines shown; before you act read all of %s, in ranges if your tool cuts it; %d bytes, budget %d; largest: %s; split it, see the secondhand skill", len(om.core.Lines), om.core.Total, om.path, om.core.Bytes, om.budget, strings.Join(largest, ", ")))
+	}
+	d.List("operator_memory", om.core.Lines)
+}
+
+func (om *operatorMemory) index(d *toon.Doc) {
+	if om.topicTotal == 0 {
+		return
+	}
+	if len(om.topics) > 0 {
+		d.Rows("operator_topics", []string{"file", "bytes", "title"}, om.topics)
+	}
+	if len(om.topics) < om.topicTotal {
+		d.Field("operator_topics_more", fmt.Sprintf("%d of %d shown; list memory/operator/", len(om.topics), om.topicTotal))
+	}
 }
 
 func Clip(s string, n int) string {

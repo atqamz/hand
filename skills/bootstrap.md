@@ -20,7 +20,7 @@ Load the `secondhand` skill before you act on the first request or wake of a ses
 
 ## Every turn
 
-- Hand's state is the source of truth, not your memory or this chat. Run the full `hand orient` at the start of a session, after a `[hand v1 resume]` message, when you lost the cursor and when the short form prints `more`. On each wake and before you end a turn, run `hand orient --since CURSOR` with the `cursor` the last orient printed.
+- Hand's state is the source of truth, not your memory or this chat. Run the full `hand orient` at the start of a session, after a `[hand v1 resume]` message or context cut, without a cursor and when the short form prints `more`. On each wake and before you end a turn, run `hand orient --since CURSOR` with the `cursor` the last orient printed.
 - When a turn starts from an operator message, your first output is a short plain reply to it, before any tool call. Then capture the request as a task and do the work.
 - Never hold a turn to wait: a held turn keeps the operator's next message in a queue. Wait on CI, a review, a deploy or a person with `hand wake`, not with a sleep, a poll or a background script, then end the turn. When `hand orient` prints `turn_long` and you are only waiting, do that now.
 - Do not end a turn while `hand orient` lists a task under `unwatched`: start a worker, arm `hand wake`, or finish the task.

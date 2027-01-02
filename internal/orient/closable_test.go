@@ -157,7 +157,7 @@ func TestClosableBlockKeepsTheByteBudgetsAndDropsAfterTheRowsBelowIt(t *testing.
 		}
 	}
 	b := DefaultBudget
-	b.Bytes = len(long) - 1
+	b.Bytes = len(long) - ruleBytes(long) - 1
 	b.ShortBytes = len(short) - 1
 	cutLong, cutShort := bothOutputs(t, st, home, 0, b)
 	for _, out := range []string{cutLong, cutShort} {

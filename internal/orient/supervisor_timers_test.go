@@ -182,7 +182,7 @@ func TestOrientNamesUnwatchedTasks(t *testing.T) {
 	_, _ = st.Transition(ctx, one.ID, state.StatusActive)
 	_, _ = st.Transition(ctx, two.ID, state.StatusActive)
 	now = now.Add(23 * time.Minute)
-	if out := orient(); !strings.Contains(out, "cursor: 6\nunwatched[2]:\n  - t1\n  - t2\nunwatched_idle: 23m\nactive[2]") {
+	if out := orient(); !strings.Contains(out, "cursor: 6\nunwatched[2]:\n  - t1\n  - t2\nunwatched_idle: 23m\noperator_memory[2]:") {
 		t.Fatalf("orient =\n%s", out)
 	}
 	d, err := st.Ask(ctx, one.ID, "Keep the cookie?")
@@ -245,7 +245,7 @@ func TestOrientListsArmedTimers(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := orient()
-	if !strings.Contains(out, "cursor: 6\ntimers[2]{id,due,note}:\n  w2,\"2026-09-26T00:10:00Z\",\"\"\n  w1,\"2026-09-26T00:30:00Z\",check PR 909 and its CodeRabbit review before…\nactive[1]") || strings.Contains(out, "unwatched") {
+	if !strings.Contains(out, "here.\ntimers[2]{id,due,note}:\n  w2,\"2026-09-26T00:10:00Z\",\"\"\n  w1,\"2026-09-26T00:30:00Z\",check PR 909 and its CodeRabbit review before…\nactive[1]") || strings.Contains(out, "unwatched") {
 		t.Fatalf("orient =\n%s", out)
 	}
 }
