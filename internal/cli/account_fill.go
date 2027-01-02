@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"path/filepath"
 	"strings"
 
 	"github.com/atqamz/hand/internal/harness"
@@ -40,21 +39,7 @@ func cmdAccountFill(r *runner, args []string) error {
 	if err != nil {
 		return err
 	}
-	status, failed := "planned", error(nil)
-	switch {
-	case len(f.Files) == 0:
-		status = "nothing to take"
-	case !f.New():
-		status = "nothing to add"
-	case *yes:
-		status = "filled"
-		if failed = f.Apply(); failed != nil {
-			status = "not filled"
-			if f.Made() {
-				status = "partly filled"
-			}
-		}
-	}
+	status, failed := f.Run(*yes)
 	var d toon.Doc
 	d.Field("status", status)
 	d.Field("account", state.AccountLabel(a.Harness, a.Name))
@@ -75,9 +60,8 @@ func cmdAccountFill(r *runner, args []string) error {
 
 func printFill(d *toon.Doc, f harness.Fill) {
 	var files [][]string
-	for _, row := range f.Files {
-		from, _ := filepath.Rel(f.From, row.From)
-		files = append(files, []string{row.Part, harness.Shown(row.File), harness.Shown(filepath.ToSlash(from)), row.State, harness.Shown(row.Why)})
+	for _, row := range f.ShownFiles() {
+		files = append(files, []string{row.Part, row.File, row.From, row.State, row.Why})
 	}
 	if len(files) > 0 {
 		d.Rows("files", []string{"part", "file", "from", "state", "why"}, files)

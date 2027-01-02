@@ -289,3 +289,70 @@ func TestAPIAccountsOnlyTheHostChangesThem(t *testing.T) {
 		}
 	}
 }
+
+func TestAPIAccountFillPreviewsAndWritesOnlyWithApply(t *testing.T) {
+	r, h := accountsFixture(t, "side")
+	folder, own := filepath.Join(r.root, "side"), filepath.Join(r.root, ".claude")
+	for _, dir := range []string{folder, own} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.write(t, filepath.Join(".claude", "CLAUDE.md"), "mine")
+	r.write(t, filepath.Join(".claude", "settings.json"), `{"env": {"TOKEN": "made-up-env-value"},
+		"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say \u001b[31m made-up-env-value"}]}]}}`)
+	lacking := func() []string {
+		t.Helper()
+		_, got := apiInto[board.APILogins](t, h, "/api/v1/accounts/logins")
+		i := slices.IndexFunc(got.Accounts, func(a board.APILogin) bool { return a.Name == "side" })
+		if i < 0 {
+			t.Fatalf("logins = %+v", got.Accounts)
+		}
+		return got.Accounts[i].Lacks
+	}
+	if got := lacking(); !slices.Equal(got, []string{"instructions", "hooks"}) {
+		t.Fatalf("lacks = %q", got)
+	}
+	fill := func(body string) (string, board.APIFill) {
+		t.Helper()
+		rec := apiPostRaw(t, h, "/api/v1/accounts/fill", body, token, true)
+		for _, secret := range []string{"made-up-env-value", `\u001b`} {
+			if strings.Contains(rec.Body.String(), secret) {
+				t.Errorf("the answer holds %q: %s", secret, rec.Body)
+			}
+		}
+		_, got := apiBody[board.APIFill](t, rec)
+		return rec.Header().Get("X-Hand-Receipt"), got
+	}
+	const plan, apply = `{"harness":"claude","account":"side"}`, `{"harness":"claude","account":"side","apply":true}`
+	receipt, got := fill(plan)
+	if entries, err := os.ReadDir(folder); err != nil || len(entries) != 0 {
+		t.Fatalf("the preview wrote %v, %v", entries, err)
+	}
+	if got.Status != "planned" || receipt != "" || len(got.Files) != 2 || len(got.Hooks) != 1 || !slices.Equal(got.LeftOut, []string{"env.TOKEN"}) {
+		t.Fatalf("preview = %q %+v", receipt, got)
+	}
+	if receipt, got := fill(apply); got.Status != "filled" || !strings.Contains(receipt, "restart") || got.Hooks[0].State != "made" {
+		t.Fatalf("apply = %q %+v", receipt, got)
+	}
+	if r.read(t, filepath.Join("side", "CLAUDE.md")) == "" {
+		t.Fatal("nothing was written")
+	}
+	if _, got := fill(apply); got.Status != "nothing to add" {
+		t.Fatalf("second apply = %+v", got)
+	}
+	if got := lacking(); got != nil {
+		t.Fatalf("lacks after = %q", got)
+	}
+	for body, code := range map[string]int{
+		`{"harness":"claude","account":"default","apply":true}`:   http.StatusBadRequest,
+		`{"harness":"claude","account":"side","machine":"attic"}`: http.StatusBadRequest,
+		`{"harness":"claude","account":"nobody","apply":true}`:    http.StatusNotFound,
+		`{"harness":"codex","account":"side","apply":true}`:       http.StatusNotFound,
+	} {
+		if rec := apiPostRaw(t, h, "/api/v1/accounts/fill", body, token, true); rec.Code != code {
+			t.Errorf("fill %s = %d: %s", body, rec.Code, rec.Body)
+		}
+	}
+	testAPIError(t, apiPostRaw(t, h, "/api/v1/accounts/fill", apply, "", true), http.StatusForbidden, "csrf_required")
+}

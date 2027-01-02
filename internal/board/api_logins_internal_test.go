@@ -39,6 +39,9 @@ func TestOnlyTheHostReachesTheAccountsOfTheComputer(t *testing.T) {
 			}
 			continue
 		}
+		if rec := rig.do(runnerCall{method: rt.method, path: call.path, body: "{}"}); rec.Code != http.StatusUnauthorized && rec.Code != http.StatusForbidden {
+			t.Errorf("a caller with no session, as a worker is, on %s %s = %d: %s", rt.method, rt.path, rec.Code, rec.Body)
+		}
 		if code := errCode(t, rec, http.StatusForbidden); code != "forbidden" || !strings.Contains(rec.Body.String(), "a paired Companion cannot") {
 			t.Errorf("a phone on %s %s = %s", rt.method, rt.path, rec.Body)
 		}
@@ -47,7 +50,7 @@ func TestOnlyTheHostReachesTheAccountsOfTheComputer(t *testing.T) {
 			t.Errorf("a runner on %s %s = %d: %s", rt.method, rt.path, rec.Code, rec.Body)
 		}
 	}
-	if walked < 14 {
+	if walked < 15 {
 		t.Fatalf("%d routes walked", walked)
 	}
 }

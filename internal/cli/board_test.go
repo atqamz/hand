@@ -317,7 +317,7 @@ func TestTheRealBoardListsItsFleetsAndFeaturesInTheAPI(t *testing.T) {
 		t.Fatalf("fleets = %d:\n%s", code, body)
 	}
 	code, body = get("/api/v1/meta", host)
-	if code != http.StatusOK || !strings.Contains(body, `"version":"`+cli.Version+`"`) || !strings.Contains(body, `"features":["account_logins","account_sign_in","accounts","accounts_manage","alerts","answer_attachments","events","fleets","gc","history","host","links","mcp","pair","phone","runner_accounts","runner_sign_in","secrets","skills","skills_manage","skills_sync"]`) {
+	if code != http.StatusOK || !strings.Contains(body, `"version":"`+cli.Version+`"`) || !strings.Contains(body, `"features":["account_fill","account_logins","account_sign_in","accounts","accounts_manage","alerts","answer_attachments","events","fleets","gc","history","host","links","mcp","pair","phone","runner_accounts","runner_sign_in","secrets","skills","skills_manage","skills_sync"]`) {
 		t.Fatalf("meta = %d:\n%s", code, body)
 	}
 	machine := strings.TrimSpace(cli.HostName())

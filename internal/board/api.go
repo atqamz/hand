@@ -96,6 +96,7 @@ var apiRoutes = []apiRoute{
 	{http.MethodPost, "/accounts/add", func(b *Board) http.HandlerFunc { return b.apiLoginAdd }},
 	{http.MethodPost, "/accounts/remove", func(b *Board) http.HandlerFunc { return b.apiLoginRemove }},
 	{http.MethodPost, "/accounts/default", func(b *Board) http.HandlerFunc { return b.apiLoginDefault }},
+	{http.MethodPost, "/accounts/fill", func(b *Board) http.HandlerFunc { return b.apiAccountFill }},
 	{http.MethodPost, "/accounts/sign-in", func(b *Board) http.HandlerFunc { return b.apiSignInStart }},
 	{http.MethodPost, "/accounts/sign-in/input", func(b *Board) http.HandlerFunc { return b.apiSignInInput }},
 	{http.MethodPost, "/accounts/sign-in/stop", func(b *Board) http.HandlerFunc { return b.apiSignInStop }},
