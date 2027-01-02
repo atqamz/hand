@@ -133,7 +133,7 @@ func TestProjectChangesAreRefusedWhileWorkDependsOnIt(t *testing.T) {
 						t.Errorf("refusal lacks %q: %v", want, err)
 					}
 				}
-				if len(f.events()) != 0 || !slices.Equal(f.names(), []string{"lib", "app"}) {
+				if len(f.events()) != 0 || !slices.Equal(f.names(), []string{"app", "lib"}) {
 					t.Errorf("a refused change left %v and %v", f.events(), f.names())
 				}
 			})
