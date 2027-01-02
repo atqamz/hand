@@ -106,7 +106,7 @@ func fillParts(folder, harness string) map[string]bool {
 	has["deny"] = len(deny) > 0
 	events, _ := settingsObject(settingsValue(settings, "hooks"))
 	for _, e := range events {
-		groups, _ := settingsArray(e.value)
+		groups, _ := settingsArray(settingsValue(events, e.key))
 		has["hooks"] = has["hooks"] || len(groups) > 0
 	}
 	return has
@@ -615,7 +615,10 @@ func (m settingsMerge) hooks(mine, theirs []accountsEntry) ([]accountsEntry, boo
 		return nil, false, err
 	}
 	changed := false
-	for _, event := range wanted {
+	for i, event := range wanted {
+		if slices.ContainsFunc(wanted[i+1:], func(later accountsEntry) bool { return later.key == event.key }) {
+			continue
+		}
 		src, _, err := m.groups(m.mine, event.key, event.value)
 		if err != nil {
 			return nil, false, err
