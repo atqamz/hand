@@ -47,15 +47,15 @@ func TestEmptyHomeRendersExactly(t *testing.T) {
 		"watch: running\n" +
 		"tasks: inbox=0 active=0 done=0 abandoned=0\n" +
 		"cursor: 1\n" +
+		"operator_memory[2]:\n" +
+		"  - # Operator memory\n" +
+		"  - Write durable preferences and constraints for the supervisor here.\n" +
 		"active[0]{id,project,title,attempt,report,open_decisions}:\n" +
 		"open_decisions[0]{id,task,question}:\n" +
 		"unacked_reports[0]{id,attempt,status,summary}:\n" +
 		"inbox[0]{id,project,title}:\n" +
 		"recent[1]{seq,kind,task}:\n" +
-		"  1,fleet.created,\"\"\n" +
-		"operator_memory[2]:\n" +
-		"  - # Operator memory\n" +
-		"  - Write durable preferences and constraints for the supervisor here.\n"
+		"  1,fleet.created,\"\"\n"
 	help := "help[%d]:\n" +
 		"  - Capture every new request first: `hand task add --goal TEXT PROJECT TITLE`\n" +
 		"  - Ask the operator only through `hand decision ask TASK QUESTION`\n"
@@ -137,8 +137,8 @@ func TestOrientStaysWithinBudgetForBigFleetAndHugeMemory(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := doc.String()
-	if len(out) >= 6000 {
-		t.Fatalf("orient is %d bytes, want < 6000", len(out))
+	if len(out) >= DefaultBudget.FullBytes {
+		t.Fatalf("orient is %d bytes, want < %d", len(out), DefaultBudget.FullBytes)
 	}
 	if !utf8.ValidString(out) {
 		t.Fatal("orient is not valid UTF-8")
@@ -165,10 +165,12 @@ func TestOrientStaysWithinBudgetForWorstCaseText(t *testing.T) {
 		}
 		if i < 40 {
 			_, _ = st.Transition(ctx, task.ID, state.StatusActive)
-			_, _ = st.Ask(ctx, task.ID, strings.Repeat("問", 2000))
+			if _, err := st.Ask(ctx, task.ID, strings.Repeat("問", 100)); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
-	if err := os.WriteFile(filepath.Join(home, "memory", memory.OperatorFile), []byte(strings.Repeat("a\n", 100000)), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(home, "memory", memory.OperatorFile), []byte(strings.Repeat(strings.Repeat("\"", 99)+"\n", 1000)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for i := range state.MaxTimers {
@@ -181,10 +183,10 @@ func TestOrientStaysWithinBudgetForWorstCaseText(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := doc.String()
-	if len(out) >= 6000 || !utf8.ValidString(out) {
-		t.Fatalf("orient is %d bytes (valid UTF-8: %v), want < 6000:\n%s", len(out), utf8.ValidString(out), out)
+	if len(out) >= DefaultBudget.FullBytes || !utf8.ValidString(out) {
+		t.Fatalf("orient is %d bytes (valid UTF-8: %v), want < %d:\n%s", len(out), utf8.ValidString(out), DefaultBudget.FullBytes, out)
 	}
-	for _, want := range []string{"active_more:", "operator_memory_over:", "timers[20]{id,due,note}:"} {
+	for _, want := range []string{"active_more:", "operator_memory_over:", "open_decisions[15]{id,task,question}:", " of 20 shown; run `hand wake list`"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("orient missing %q:\n%s", want, out)
 		}
@@ -302,87 +304,6 @@ func TestBuildAcceptsAZeroReportBudget(t *testing.T) {
 	b.Reports = 0
 	if _, err := Build(context.Background(), st, home, "", false, true, Turn{}, b); err != nil {
 		t.Fatalf("zero report budget: %v", err)
-	}
-}
-
-func TestOrientKeepsActiveAndInboxRowsBeforeTrimmingOperatorMemory(t *testing.T) {
-	st, home := setup(t)
-	ctx := context.Background()
-	if _, err := st.AddProject(ctx, "hand", handRepo, ""); err != nil {
-		t.Fatal(err)
-	}
-	var active []string
-	for i := range 12 {
-		title := "active " + strconv.Itoa(i) + " " + strings.Repeat("x", 180)
-		task, err := st.AddTask(ctx, "hand", title, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := st.Transition(ctx, task.ID, state.StatusActive); err != nil {
-			t.Fatal(err)
-		}
-		active = append(active, state.TaskRef(task.ID)+",hand,"+Clip(title, DefaultBudget.TitleBytes)+",none,none,0")
-	}
-	var inbox []string
-	for i := range 5 {
-		title := "inbox " + strconv.Itoa(i) + " " + strings.Repeat("y", 180)
-		task, err := st.AddTask(ctx, "hand", title, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		inbox = append(inbox, state.TaskRef(task.ID)+",hand,"+Clip(title, DefaultBudget.TitleBytes))
-		for j := range 3 {
-			if _, err := st.Ask(ctx, task.ID, "Question "+strconv.Itoa(i)+"-"+strconv.Itoa(j)+" "+strings.Repeat("?", 40)); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := st.AddTaskReport(ctx, task.ID, state.ReportProgress, "Report "+strconv.Itoa(i)+"-"+strconv.Itoa(j)+" "+strings.Repeat("r", 40)); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	var rules []string
-	for i := range 40 {
-		prefix := "- rule " + strconv.Itoa(i) + ": "
-		rules = append(rules, prefix+strings.Repeat("k", 99-len(prefix)))
-	}
-	body := strings.Join(rules, "\n") + "\n"
-	if len(body) != 4000 {
-		t.Fatalf("fixture is %d bytes", len(body))
-	}
-	if err := os.WriteFile(filepath.Join(home, "memory", memory.OperatorFile), []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	writeTopics(t, home, 12, "topic")
-	doc, err := Build(ctx, st, home, "", true, true, Turn{}, DefaultBudget)
-	if err != nil {
-		t.Fatal(err)
-	}
-	out := doc.String()
-	if len(out) >= DefaultBudget.Bytes {
-		t.Fatalf("orient is %d bytes, want < %d", len(out), DefaultBudget.Bytes)
-	}
-	if strings.Contains(out, "operator_topics[") || !strings.Contains(out, "operator_topics_more: 0 of 12 shown") {
-		t.Fatalf("topic rows outlast the core and the task rows:\n%s", out)
-	}
-	for _, row := range active {
-		if !strings.Contains(out, "  "+row+"\n") {
-			t.Fatalf("active row %q dropped:\n%s", row, out)
-		}
-	}
-	for _, row := range inbox {
-		if !strings.Contains(out, "  "+row+"\n") {
-			t.Fatalf("inbox row %q dropped:\n%s", row, out)
-		}
-	}
-	if strings.Contains(out, "active_more:") || strings.Contains(out, "inbox_more:") {
-		t.Fatalf("active or inbox rows cut:\n%s", out)
-	}
-	if !strings.Contains(out, "operator_memory_over:") || !strings.Contains(out, "within budget, cut by the output size cap") {
-		t.Fatalf("operator memory was not trimmed by the output cap:\n%s", out)
-	}
-	got := shownMemory(out)
-	if len(got) == 0 || len(got) >= len(rules) || got[0] != rules[0] {
-		t.Fatalf("shown memory = %d lines, first %q; want the first lines of %d", len(got), got, len(rules))
 	}
 }
 
@@ -899,7 +820,7 @@ func TestOffersNeverTakeTheRoomOfWork(t *testing.T) {
 		t.Fatalf("offers line with no offer:\n%s", out)
 	}
 	tight := DefaultBudget
-	tight.Bytes = len(full(DefaultBudget)) + 320
+	tight.Bytes = len(full(DefaultBudget)) - ruleBytes(full(DefaultBudget)) + 320
 	for range 20 {
 		if _, err := st.AddOffer(ctx, 0, "hand", "Offer "+strings.Repeat("x", 60), "I can do it."); err != nil {
 			t.Fatal(err)
@@ -917,7 +838,7 @@ func TestOffersNeverTakeTheRoomOfWork(t *testing.T) {
 		}
 	}
 	out = full(tight)
-	if n := strings.Count(out, "standing rule"); n != 60 || !strings.Contains(out, "t22,hand,Newer work,") || len(out) >= tight.Bytes {
+	if n := strings.Count(out, "standing rule"); n != 60 || !strings.Contains(out, "t22,hand,Newer work,") || len(out) >= tight.Bytes+ruleBytes(out) {
 		t.Fatalf("offers cut %d of 60 rules or newer work (%d bytes):\n%s", 60-n, len(out), out)
 	}
 
@@ -997,4 +918,15 @@ func TestOrientStaysWithinBudgetForParkedTasksWithLongNotesAndParents(t *testing
 	if !strings.Contains(out, ",parent,parked}:") {
 		t.Fatalf("parked inbox rows lost their columns:\n%s", out)
 	}
+}
+
+func ruleBytes(out string) int {
+	n, in := 0, false
+	for _, l := range strings.SplitAfter(out, "\n") {
+		in = strings.HasPrefix(l, "operator_memory") || in && strings.HasPrefix(l, "  - ")
+		if in {
+			n += len(l)
+		}
+	}
+	return n
 }

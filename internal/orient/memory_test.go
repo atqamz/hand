@@ -4,16 +4,145 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/atqamz/hand/internal/memory"
+	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
 )
 
 func padded(prefix string, n int) string {
 	return prefix + strings.Repeat("x", n-len(prefix))
+}
+
+func TestRulesAndTopicsStayWhileTheRestOfABusyFleetGivesWay(t *testing.T) {
+	st, home := setup(t)
+	ctx := context.Background()
+	if _, err := st.AddProject(ctx, "hand", handRepo, ""); err != nil {
+		t.Fatal(err)
+	}
+	add := func(i int, status string) state.Task {
+		t.Helper()
+		task, err := st.AddTask(ctx, "hand", "Task "+strconv.Itoa(i)+" "+strings.Repeat("x", 60), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status == state.StatusActive {
+			if _, err := st.Transition(ctx, task.ID, status); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return task
+	}
+	for i := range 5 {
+		task := add(i, state.StatusActive)
+		a := runningAttempt(t, st, task.ID)
+		r, err := st.AddReport(ctx, a.ID, state.ReportDone, "Done")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.EndAttempt(ctx, a.ID, state.AttemptStopped, "done"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.AckReport(ctx, r.ID, "supervisor"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 25 {
+		task := add(5+i, state.StatusActive)
+		if i < 5 {
+			if _, err := st.Ask(ctx, task.ID, "Question "+strconv.Itoa(i)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if i < 10 {
+			if _, err := st.AddTaskReport(ctx, task.ID, state.ReportProgress, "Halfway "+strconv.Itoa(i)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for i := range 10 {
+		add(30+i, state.StatusInbox)
+	}
+	for i := range 20 {
+		if _, err := st.AddTimer(ctx, state.TimerSpec{After: time.Duration(i+1) * time.Minute, Note: "check " + strconv.Itoa(i) + " " + strings.Repeat("n", 60)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var rules []string
+	for i := range 22 {
+		rules = append(rules, padded("- rule "+strconv.Itoa(i)+" ", 180))
+	}
+	rules[21] += strings.Repeat("y", DefaultBudget.MemoryBytes-22*181)
+	if err := os.WriteFile(filepath.Join(home, "memory", memory.OperatorFile), []byte(strings.Join(rules, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeTopics(t, home, 12, "topic")
+
+	rows := func(out, name string) int {
+		m := regexp.MustCompile(`(?m)^` + name + `\[(\d+)\]`).FindStringSubmatch(out)
+		if m == nil {
+			return 0
+		}
+		n, _ := strconv.Atoi(m[1])
+		return n
+	}
+	build := func(bytes int) string {
+		t.Helper()
+		b := DefaultBudget
+		b.Bytes = bytes
+		doc, err := Build(ctx, st, home, "", true, true, Turn{}, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := doc.String()
+		if got := shownMemory(out); !slices.Equal(got, rules) || strings.Contains(out, "operator_memory_over") {
+			t.Fatalf("at %d bytes %d of %d rules shown:\n%s", bytes, len(got), len(rules), out)
+		}
+		if rows(out, "operator_topics") != 12 || rows(out, "open_decisions") != 5 {
+			t.Fatalf("at %d bytes topics or decisions were cut:\n%s", bytes, out)
+		}
+		return out
+	}
+	full := build(DefaultBudget.Bytes)
+	if len(full) >= DefaultBudget.FullBytes {
+		t.Fatalf("orient is %d bytes, want < %d", len(full), DefaultBudget.FullBytes)
+	}
+	t.Logf("busy fleet: %d bytes", len(full))
+	kept := []struct {
+		name string
+		all  int
+	}{{"active", 15}, {"unacked_reports", 10}, {"closable", 5}, {"inbox", 10}, {"timers", 20}, {"recent", 10}}
+	for bytes := 20000; bytes > 0; bytes -= 37 {
+		b := DefaultBudget
+		b.Bytes, b.FullBytes = bytes, 1<<20
+		doc, err := Build(ctx, st, home, "", true, true, Turn{}, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := doc.String()
+		for i, s := range kept[:len(kept)-1] {
+			if rows(out, s.name) == s.all {
+				continue
+			}
+			for _, sooner := range kept[i+1:] {
+				if rows(out, sooner.name) > 0 {
+					t.Fatalf("at %d bytes %s lost rows while %s still has some:\n%s", bytes, s.name, sooner.name, out)
+				}
+			}
+		}
+	}
+	bare := build(1)
+	for _, want := range []string{"active_more: 0 of 30 shown", "unacked_reports_more: 0 of 10 shown", "inbox_more: 0 of 10 shown", "timers_more: 0 of 20 shown; run `hand wake list`", "recent_more: 0 of 10 shown\n"} {
+		if !strings.Contains(bare, want) {
+			t.Fatalf("orient missing %q:\n%s", want, bare)
+		}
+	}
 }
 
 func TestOverBudgetCoreShowsWholeLinesAndNamesWhatIsHidden(t *testing.T) {
@@ -68,12 +197,13 @@ func TestOverBudgetCoreShowsWholeLinesAndNamesWhatIsHidden(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := doc.String()
-	for _, want := range []string{"operator_memory_over:", "48995 bytes, budget 4000", "18 of 106 lines shown", "largest: 66=1721, ", "split it, see the secondhand skill", "Operator memory is over budget"} {
+	whole := "RULES ARE MISSING: 18 of 106 lines shown; before you act read all of " + filepath.Join(home, "memory", memory.OperatorFile) + ","
+	for _, want := range []string{"operator_memory_over: ", strings.Trim(toon.Value(whole), `"`), "48995 bytes, budget 4000", "18 of 106 lines shown", "largest: 66=1721, ", "split it, see the secondhand skill", "Operator memory is over budget"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("orient missing %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "operator_memory_truncated") || len(out) > 6000 {
+	if strings.Contains(out, "operator_memory_truncated") || len(out) >= DefaultBudget.FullBytes {
 		t.Fatalf("orient is %d bytes or names the old field:\n%s", len(out), out)
 	}
 	got := shownMemory(out)
@@ -85,8 +215,8 @@ func TestOverBudgetCoreShowsWholeLinesAndNamesWhatIsHidden(t *testing.T) {
 			t.Fatalf("shown line %d is not whole fixture line %d", i, i+1)
 		}
 	}
-	if strings.Index(out, "operator_memory[") > strings.Index(out, "operator_memory_over:") {
-		t.Fatalf("operator_memory must come first:\n%s", out)
+	if strings.Index(out, "operator_memory_over:") > strings.Index(out, "operator_memory[") {
+		t.Fatalf("the warning must come before the rules:\n%s", out)
 	}
 }
 
@@ -133,7 +263,7 @@ func TestSplitCoreIsPrintedWholeWithTheTopicIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := doc.String()
-	if strings.Contains(out, "operator_memory_over") || strings.Contains(out, "operator_topics_more") || len(out) > 6000 {
+	if strings.Contains(out, "operator_memory_over") || strings.Contains(out, "operator_topics_more") || len(out) >= DefaultBudget.Bytes {
 		t.Fatalf("split core flagged or too big (%d):\n%s", len(out), out)
 	}
 	if got := shownMemory(out); strings.Join(got, "\n")+"\n" != body {
@@ -150,7 +280,7 @@ func TestSplitCoreIsPrintedWholeWithTheTopicIndex(t *testing.T) {
 
 func TestTopicIndexIsCappedAndTitlesClipped(t *testing.T) {
 	st, home := setup(t)
-	writeTopics(t, home, 14, "t")
+	writeTopics(t, home, 26, "t")
 	long := "# " + strings.Repeat("long title ", 20) + "\n"
 	if err := os.WriteFile(filepath.Join(home, "memory", "operator", "t100.md"), []byte(long), 0o644); err != nil {
 		t.Fatal(err)
@@ -160,13 +290,13 @@ func TestTopicIndexIsCappedAndTitlesClipped(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := doc.String()
-	for _, want := range []string{"operator_topics[12]{file,bytes,title}:\n  t100.md,", "\n  t111.md,", "operator_topics_more: 12 of 14 shown; list memory/operator/\n"} {
+	for _, want := range []string{"operator_topics[24]{file,bytes,title}:\n  t100.md,", "\n  t123.md,", "operator_topics_more: 24 of 26 shown; list memory/operator/\n"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("orient missing %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "t112.md") || strings.Contains(out, "t113.md") {
-		t.Fatalf("more than 12 rows:\n%s", out)
+	if strings.Contains(out, "t124.md") || strings.Contains(out, "t125.md") {
+		t.Fatalf("more than 24 rows:\n%s", out)
 	}
 	for _, l := range strings.Split(out, "\n") {
 		if strings.HasPrefix(l, "  t100.md,") {
@@ -204,7 +334,7 @@ func TestOrientIgnoresATopicFolderItCannotRead(t *testing.T) {
 	}
 }
 
-func TestOverLineSaysSplitOnlyWhenTheCoreIsOverBudget(t *testing.T) {
+func TestOnlyARuleFileOverItsBudgetLosesLines(t *testing.T) {
 	st, home := setup(t)
 	var lines []string
 	for i := range 5 {
@@ -215,22 +345,13 @@ func TestOverLineSaysSplitOnlyWhenTheCoreIsOverBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := DefaultBudget
-	b.Bytes = 2000
+	b.Bytes, b.FullBytes = 1, 1
 	doc, err := Build(context.Background(), st, home, "", true, true, Turn{}, b)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := doc.String()
-	if shown := len(shownMemory(out)); shown == 0 || shown == 5 {
-		t.Fatalf("%d of 5 lines shown, want the size cap to cut some:\n%s", shown, out)
-	}
-	for _, want := range []string{"operator_memory_over: \"3005 bytes, budget 4000;", "within budget, cut by the output size cap"} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("orient missing %q:\n%s", want, out)
-		}
-	}
-	if strings.Contains(out, "split it") || strings.Contains(out, "over budget") {
-		t.Fatalf("a core within budget is told to split:\n%s", out)
+	if out := doc.String(); !slices.Equal(shownMemory(out), lines) || strings.Contains(out, "over budget") {
+		t.Fatalf("a core within budget was cut:\n%s", out)
 	}
 
 	big := core + strings.Repeat("- more "+strings.Repeat("y", 400)+"\n", 3)
@@ -241,7 +362,7 @@ func TestOverLineSaysSplitOnlyWhenTheCoreIsOverBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"split it, see the secondhand skill", "Operator memory is over budget"} {
+	for _, want := range []string{"RULES ARE MISSING: 7 of 8 lines shown", "split it, see the secondhand skill", "Operator memory is over budget"} {
 		if !strings.Contains(doc.String(), want) {
 			t.Fatalf("orient missing %q:\n%s", want, doc)
 		}
