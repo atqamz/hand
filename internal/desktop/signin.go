@@ -10,6 +10,7 @@ import (
 
 type SignIn struct {
 	ID       string        `json:"id"`
+	Machine  string        `json:"machine"`
 	Harness  string        `json:"harness"`
 	Account  string        `json:"account"`
 	Running  bool          `json:"running"`
@@ -29,6 +30,7 @@ type SignInStep struct {
 	Verb    string
 	Harness string
 	Account string
+	Machine string
 	ID      string
 	Text    Secret
 	Paste   Secret
@@ -48,7 +50,11 @@ const (
 
 func (s SignInStep) body() map[string]string {
 	if s.Verb == signInStart {
-		return map[string]string{"harness": s.Harness, "account": s.Account}
+		out := map[string]string{"harness": s.Harness, "account": s.Account}
+		if s.Machine != "" {
+			out["machine"] = s.Machine
+		}
+		return out
 	}
 	out := map[string]string{"id": s.ID}
 	for name, v := range map[string]string{"text": s.Text.Reveal(), "paste": s.Paste.Reveal(), "key": s.Key} {
@@ -95,7 +101,7 @@ func (r *Router) SignInRun(ctx context.Context, fleet string, step SignInStep) (
 }
 
 func (s *SignIn) about() string {
-	who, program := shareLabel(s.Harness, s.Account), harnessName(s.Harness)
+	who, program := accountOn(s.Harness, s.Account, s.Machine), harnessName(s.Harness)
 	switch {
 	case s.SignedIn && s.Running:
 		return who + " is signed in. Answer what " + program + " still asks, or press Finish."
@@ -104,7 +110,15 @@ func (s *SignIn) about() string {
 	case !s.Running:
 		return who + " was not signed in: " + shownText(s.Why) + "."
 	}
-	return "This is " + program + "'s own screen. Type in it as in a terminal. A link opens with a click, and a code is pasted right here."
+	say := "This is " + program + "'s own screen"
+	if s.Machine != "" {
+		say += " on " + shownText(s.Machine)
+	}
+	say += ". Type in it as in a terminal. A link opens with a click, and a code "
+	if s.Machine != "" && s.Harness == "codex" {
+		return say + "that it shows goes into the browser: mark it here and copy it."
+	}
+	return say + "is pasted right here."
 }
 
 func (s *SignIn) ended() string {
@@ -168,22 +182,30 @@ func (a *App) forgetSignIn() {
 func (a *App) closeSignIn() {
 	now := a.si.now
 	a.si = signInState{can: a.si.can, gen: a.si.gen + 1}
-	a.li.focus = Login{Harness: now.Harness, Name: now.Account}.key() + ":more"
-	a.loadLogins()
+	a.li.focus = Login{Harness: now.Harness, Name: now.Account, Machine: now.Machine}.key() + ":more"
+	a.loadSigned(now.Machine)
 }
 
-func (a *App) startSignIn(harness, account string) {
+func (a *App) loadSigned(machine string) {
+	if machine == "" {
+		a.loadLogins()
+		return
+	}
+	a.machineLogins(machine).fresh = false
+}
+
+func (a *App) startSignIn(harness, account, machine string) {
 	if a.Model == nil || a.Fleet.ID == "" || a.si.starting != "" || a.loginRun().key != "" {
 		return
 	}
 	read, fleet, fleetName := a.Model, a.Fleet.ID, a.Fleet.Name
-	key, who := Login{Harness: harness, Name: account}.key(), shareLabel(harness, account)
+	key, who := Login{Harness: harness, Name: account, Machine: machine}.key(), accountOn(harness, account, machine)
 	a.si.gen++
 	gen := a.si.gen
 	a.si.starting, a.si.err = key, ""
 	delete(a.li.failed, key)
 	a.offThreadFor(signInOpens, func(ctx context.Context) func() {
-		got, err := read.SignInRun(ctx, fleet, SignInStep{Verb: signInStart, Harness: harness, Account: account})
+		got, err := read.SignInRun(ctx, fleet, SignInStep{Verb: signInStart, Harness: harness, Account: account, Machine: machine})
 		return func() {
 			if a.si.gen != gen {
 				return
@@ -269,7 +291,7 @@ func (a *App) takeSignIn(got *SignIn) {
 		if !got.Running && !got.SignedIn {
 			a.si.say += " " + got.ended()
 		}
-		a.loadLogins()
+		a.loadSigned(got.Machine)
 	}
 }
 

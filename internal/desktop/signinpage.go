@@ -90,7 +90,7 @@ func (a *App) signInView(c *ui.Context, k kit.Colors, p palette) {
 				}
 				again = kit.ButtonElement(c, k, "sign-in-again", text, 0, a.si.starting != "" || a.si.ending)
 				if again.Clicked() {
-					a.startSignIn(now.Harness, now.Account)
+					a.startSignIn(now.Harness, now.Account, now.Machine)
 				}
 			}
 			end := "Cancel sign-in"
@@ -125,7 +125,7 @@ func (a *App) signInView(c *ui.Context, k kit.Colors, p palette) {
 
 func (a *App) signInHead(c *ui.Context, k kit.Colors, p palette) {
 	now := a.si.now
-	who := shareLabel(now.Harness, now.Account)
+	who := accountOn(now.Harness, now.Account, now.Machine)
 	sign, tone, word := kit.SignWorking, k.SignWorking, "signing in"
 	switch {
 	case now.SignedIn:

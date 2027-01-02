@@ -21,6 +21,7 @@ type loginsState struct {
 	loaded   bool
 	manage   bool
 	machines bool
+	signsFar bool
 	far      map[string]*machineLogins
 	err      string
 	busy     bool
@@ -85,7 +86,7 @@ func (a *App) loadLogins() {
 			a.li.busy = false
 			if features != nil {
 				a.li.manage, a.si.can = slices.Contains(features, "accounts_manage"), slices.Contains(features, "account_sign_in")
-				a.li.machines = slices.Contains(features, "runner_accounts")
+				a.li.machines, a.li.signsFar = slices.Contains(features, "runner_accounts"), slices.Contains(features, "runner_sign_in")
 			}
 			if open != nil && open.Running && a.si.now == nil && a.si.gen == signInGen {
 				a.showSignIn(open)
@@ -161,6 +162,11 @@ func (a *App) loginsSection(c *ui.Context, k kit.Colors, p palette) {
 	}
 	if a.li.adding {
 		a.loginForm(c, k, p)
+	}
+	if strings.HasPrefix(a.li.removing, "login@") &&
+		!slices.ContainsFunc(a.otherMachines(), func(m Machine) bool { return strings.HasPrefix(a.li.removing, loginPrefix(m.Name)) }) {
+		a.li.removing = ""
+		a.focusLogin(loginAddButton)
 	}
 	if run := a.loginRun(); run.Verb == loginRemove && a.li.removing != run.key {
 		ui.Text(c, "Hand removes "+accountOn(run.Harness, run.Account, run.Machine)+". This can take a minute.").FontSize(kit.Body.Size).TextColor(p.wait)
@@ -250,7 +256,7 @@ func (l Login) about() string {
 
 func (a *App) loginRow(c *ui.Context, k kit.Colors, p palette, l Login, away bool) {
 	key, name, who := l.key(), shareLabel(l.Harness, l.Name), l.who()
-	signs := a.si.can && l.Machine == ""
+	signs := a.signsIn(l.Machine)
 	ui.Column(c.Key(key)).Gap(kit.Space8).Padding(kit.Space10, 0).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.line).Label("account " + who).Children(func() {
 		ui.Row(c).Gap(kit.Space12).AlignItems(ui.Center).Children(func() {
@@ -264,11 +270,15 @@ func (a *App) loginRow(c *ui.Context, k kit.Colors, p palette, l Login, away boo
 				ui.Icon(c, kit.Sign(sign, 16)).TextColor(tone)
 				ui.Text(c, word).FontSize(kit.Meta.Size).Bold().TextColor(tone).SingleLine()
 			})
-			if l.Name == "default" || l.Unlisted {
+			if l.Name == "default" || l.Unlisted || away {
+				if strings.HasPrefix(a.li.focus, key+":") {
+					a.li.focus = ""
+					a.focusLogin(loginAddButton)
+				}
 				ui.Box(c).Size(kit.Control, kit.Control).Shrink(0)
 				return
 			}
-			busy := away || a.loginRun().key != "" || a.si.starting != ""
+			busy := a.loginRun().key != "" || a.si.starting != ""
 			if signs && (l.signedOut() || a.si.starting == key) {
 				text := "Sign in"
 				if a.si.starting == key {
@@ -277,7 +287,7 @@ func (a *App) loginRow(c *ui.Context, k kit.Colors, p palette, l Login, away boo
 				in := kit.ButtonElement(c, k, key+":sign-in", text, 0, busy).Label(text + " to " + who)
 				a.loginFocus(in, key+":sign-in")
 				if in.Clicked() {
-					a.startSignIn(l.Harness, l.Name)
+					a.startSignIn(l.Harness, l.Name, l.Machine)
 				}
 			}
 			if !a.li.manage && (!signs || l.signedOut()) {
@@ -293,7 +303,7 @@ func (a *App) loginRow(c *ui.Context, k kit.Colors, p palette, l Login, away boo
 			}
 			more.PopoverMenuButton(func(m *ui.Menu) {
 				if signs && !l.signedOut() && m.Item("Sign in again").Disabled(busy).Chosen() {
-					a.startSignIn(l.Harness, l.Name)
+					a.startSignIn(l.Harness, l.Name, l.Machine)
 				}
 				if a.li.manage && m.Item("Remove…").Disabled(busy).Chosen() {
 					delete(a.li.failed, key)

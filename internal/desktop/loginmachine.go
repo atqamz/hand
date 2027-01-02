@@ -44,6 +44,8 @@ func (a *App) otherMachines() []Machine {
 	return a.Status.Machines[1:]
 }
 
+func (a *App) signsIn(machine string) bool { return a.si.can && (machine == "" || a.li.signsFar) }
+
 func (a *App) machineReady(name string) bool {
 	return name == "" || a.li.machines && slices.ContainsFunc(a.otherMachines(), func(m Machine) bool { return m.Name == name && m.connected() })
 }

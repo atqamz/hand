@@ -107,8 +107,8 @@ func (a *App) runLogins(key string, ch LoginChange) {
 				a.loadLogins()
 			}
 			a.loadAccounts()
-			if ch.Verb == loginAdd && ch.Machine == "" && a.si.can {
-				a.startSignIn(ch.Harness, ch.Account)
+			if ch.Verb == loginAdd && a.signsIn(ch.Machine) {
+				a.startSignIn(ch.Harness, ch.Account, ch.Machine)
 			}
 		}
 	})
@@ -213,7 +213,7 @@ func (a *App) loginForm(c *ui.Context, k kit.Colors, p palette) {
 			", and adds it to accounts.json"+there+". A folder that is there already is used as it is.").FontSize(kit.Meta.Size).TextColor(p.neutral)
 		ui.Row(c).Gap(kit.Space8).Children(func() {
 			text, width := "Add", float32(80)
-			if a.si.can && a.li.machine == "" {
+			if a.signsIn(a.li.machine) {
 				text, width = "Add and sign in", 132
 			}
 			if a.loginRun().key == loginName {
