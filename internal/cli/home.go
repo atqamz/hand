@@ -342,6 +342,7 @@ func cmdInit(r *runner, args []string) error {
 	if _, err := fleet.Register(root, f.ID, r.home); err != nil {
 		return err
 	}
+	r.dropCleanedLocks(ctx, st)
 	r.writePin(r.home)
 	var d toon.Doc
 	d.Field("home", r.home)

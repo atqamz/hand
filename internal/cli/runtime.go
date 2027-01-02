@@ -234,7 +234,7 @@ func (r *runner) sync(ctx context.Context, st *state.Store, c luvus.Client, caps
 		if a.RunnerID != 0 {
 			continue
 		}
-		unlock, ok, err := r.attemptLock(a.ID, false)
+		unlock, ok, err := r.attemptLock(st, a.ID, false)
 		if err != nil {
 			return err
 		}
@@ -334,24 +334,53 @@ func (r *runner) settle(ctx context.Context, st *state.Store, c luvus.Client, ca
 	return nil
 }
 
-func (r *runner) attemptLock(id int64, wait bool) (func(), bool, error) {
-	return r.lock(state.AttemptRef(id), wait)
+func (r *runner) attemptLock(st *state.Store, id int64, wait bool) (func(), bool, error) {
+	ref := state.AttemptRef(id)
+	unlock, ok, err := r.lock(ref, wait)
+	if !ok {
+		return nil, false, err
+	}
+	return func() {
+		unlock()
+		if a, err := st.Attempt(context.Background(), id); err == nil && a.CleanedAt != "" {
+			flock.Remove(r.lockPath(ref))
+		}
+	}, true, nil
 }
 
+func (r *runner) lockPath(name string) string { return filepath.Join(r.home, "locks", name+".lock") }
+
 func (r *runner) lock(name string, wait bool) (func(), bool, error) {
-	dir := filepath.Join(r.home, "locks")
-	if err := os.Mkdir(dir, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+	if err := os.Mkdir(filepath.Join(r.home, "locks"), 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
 		return nil, false, err
 	}
-	f, err := os.OpenFile(filepath.Join(dir, name+".lock"), os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, false, err
-	}
-	if ok, err := flock.Lock(f, wait); !ok {
-		_ = f.Close()
+	f, ok, err := flock.Take(r.lockPath(name), wait)
+	if !ok {
 		return nil, false, err
 	}
 	return func() { _ = flock.Release(f) }, true, nil
+}
+
+func (r *runner) dropCleanedLocks(ctx context.Context, st *state.Store) {
+	entries, err := os.ReadDir(filepath.Join(r.home, "locks"))
+	if err != nil {
+		return
+	}
+	attempts, err := st.AllAttempts(ctx)
+	if err != nil {
+		return
+	}
+	cleaned := map[string]bool{}
+	for _, a := range attempts {
+		if a.CleanedAt != "" {
+			cleaned[state.AttemptRef(a.ID)] = true
+		}
+	}
+	for _, e := range entries {
+		if ref, ok := strings.CutSuffix(e.Name(), ".lock"); ok && cleaned[ref] {
+			flock.Remove(r.lockPath(ref))
+		}
+	}
 }
 
 func (r *runner) observeTerminal(ctx context.Context, c luvus.Client, caps luvus.Capabilities, status, createdAt string, t state.Terminal) (string, string, error) {

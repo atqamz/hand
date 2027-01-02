@@ -216,7 +216,7 @@ func cmdAttemptKeys(r *runner, args []string) error {
 	}
 	keys := pos[1:]
 	return r.withAttempts(func(ctx context.Context, st *state.Store, c luvus.Client) error {
-		unlock, err := r.waitAttempt(id)
+		unlock, err := r.waitAttempt(st, id)
 		if err != nil {
 			return err
 		}
