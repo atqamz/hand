@@ -65,7 +65,9 @@ func cmdAccount(r *runner, args []string) error {
 		}
 		d.Field("accounts", "0")
 		d.Field("file", path)
-		help = append(help, "example of the file: "+string(example))
+		if len(skipped) == 0 {
+			help = append(help, "example of the file: "+string(example))
+		}
 	} else {
 		var rows [][]string
 		lacking := false
