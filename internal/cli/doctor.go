@@ -415,7 +415,11 @@ func doctorAccounts(ctx context.Context, st *state.Store, c *checks, getenv func
 			if d.Project != "" {
 				which, flag = "project "+d.Project, " --project "+d.Project
 			}
-			problems = append(problems, which+" uses "+state.AccountLabel(d.Harness, d.Name)+": "+err.Error()+"; fix the file, or `hand account default"+flag+" "+d.Harness+" --clear`")
+			fix := "fix the file"
+			if harness.UnknownAccounts(d.Harness) != nil {
+				fix = "update Hand"
+			}
+			problems = append(problems, which+" uses "+state.AccountLabel(d.Harness, d.Name)+": "+err.Error()+"; "+fix+", or `hand account default"+flag+" "+d.Harness+" --clear`")
 		}
 	}
 	if len(problems) > 0 {

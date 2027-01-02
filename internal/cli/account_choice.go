@@ -58,7 +58,10 @@ func unknownChoice(defaults state.AccountDefaults, verb, project, harnessName st
 	if unknown == nil {
 		return nil
 	}
-	if prev.Harness == harnessName && prev.Account != "" && prev.Account != state.DefaultAccount {
+	if prev.Harness == harnessName {
+		if prev.Account == "" || prev.Account == state.DefaultAccount {
+			return nil
+		}
 		return fmt.Errorf("%w: %s: %s ran on %s and %v; update Hand, or start without --continue", state.ErrConflict, verb, state.AttemptRef(prev.ID), state.AccountLabel(harnessName, prev.Account), unknown)
 	}
 	name, clear := defaults.Named(project, harnessName), "--project "+project+" "
@@ -220,7 +223,7 @@ func cmdAccountDefault(r *runner, args []string) error {
 	if !show && (*clear && len(pos) != 1 || !*clear && len(pos) != 2) {
 		return usageError{"account default: give HARNESS ACCOUNT, HARNESS --clear, or nothing"}
 	}
-	if !show && harness.AccountVar(pos[0]) == "" && (!*clear || !slices.Contains(state.Harnesses, pos[0])) {
+	if !show && harness.AccountVar(pos[0]) == "" && (!*clear || !state.ValidProjectName(pos[0])) {
 		return usageError{"account default: HARNESS is claude or codex, not " + pos[0]}
 	}
 	st, err := r.store()
@@ -243,6 +246,8 @@ func cmdAccountDefault(r *runner, args []string) error {
 		for _, c := range defaults {
 			if c.Project != "" {
 				rows = append(rows, []string{c.Project, c.Harness, c.Name})
+			} else if harness.UnknownAccounts(c.Harness) != nil {
+				d.Field(c.Harness, c.Name)
 			}
 		}
 		d.Rows("projects", []string{"name", "harness", "account"}, rows)

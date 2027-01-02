@@ -103,6 +103,13 @@ func TestALaterHandsAccountsAreSkippedAndNeverUsed(t *testing.T) {
 		t.Fatal(err)
 	}
 	has(t, "account", h.ok("account"), "claude,work,", "skipped: omp (this Hand does not know it)\n")
+	only := newHarness(t)
+	if err := os.WriteFile(filepath.Join(only.vars["SECONDHAND_HOME"], "accounts.json"), []byte(`{"omp":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := only.ok("account")
+	has(t, "only skipped entries", out, "accounts: 0\n", "skipped: omp")
+	lacks(t, "only skipped entries", out, "example of the file")
 	st, err := state.Open(filepath.Join(h.home, "hand.db"), h.clock)
 	if err != nil {
 		t.Fatal(err)
@@ -122,6 +129,11 @@ func TestALaterHandsAccountsAreSkippedAndNeverUsed(t *testing.T) {
 		}
 		has(t, "clear", h.ok(append(args, "--clear")...), "status: cleared\n")
 	}
+	if _, err := st.SetAccountDefault(t.Context(), "", "later", "work"); err != nil {
+		t.Fatal(err)
+	}
+	has(t, "account default", h.ok("account", "default"), "codex: default\nlater: work\n")
+	has(t, "clear a later harness", h.ok("account", "default", "later", "--clear"), "status: cleared\n")
 	has(t, "claude", h.ok(accountStart(fx, "t1", "--account", "work")...), "account: work (--account)\n")
 }
 
@@ -316,6 +328,18 @@ func TestARunnerNeverStartsAnotherAccountThanTheOneAsked(t *testing.T) {
 	log := startRunner(t, m)
 	eventually(t, func() bool { return strings.Contains(h.ok("runner", "list"), "laptop,connected") })
 	m.ok("runner", "project", "add", "app", p.checkout)
+	st, err := state.Open(filepath.Join(h.home, "hand.db"), h.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	if _, err := st.SetAccountDefault(t.Context(), "", "omp", "work"); err != nil {
+		t.Fatal(err)
+	}
+	omp := []string{"attempt", "start", "--runner", "laptop", "--harness", "omp", "--model", "gpt", "--effort", "low", "--prompt-file", p.host.brief, "t1"}
+	if out, errOut, code := h.run(omp...); code != 3 || !strings.Contains(errOut, "does not know omp accounts") {
+		t.Fatalf("a default of a later Hand on a runner: exit %d: %s%s\n%s", code, out, errOut, log())
+	}
 	work := append(slices.Clone(p.start[:len(p.start)-1]), "--account", "work", "t1")
 	out, errOut, code := h.run(work...)
 	if code == 0 || !strings.Contains(errOut, "this runner's accounts.json cannot give claude (work)") {

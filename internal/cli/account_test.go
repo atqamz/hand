@@ -162,6 +162,19 @@ func TestDoctorAddsRowsOnlyForListedAccounts(t *testing.T) {
 	if row := checkRows(t, out)["accounts"]; row[0] != "warn" || !strings.Contains(out, "account default claude --clear") {
 		t.Fatalf("a default that names a removed account = %q in %q", row, out)
 	}
+	st, err := state.Open(filepath.Join(fx.h.home, "hand.db"), fx.h.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	fx.h.ok("account", "default", "claude", "--clear")
+	if _, err := st.SetAccountDefault(t.Context(), "", "later", "work"); err != nil {
+		t.Fatal(err)
+	}
+	out, _, _ = fx.h.run("doctor")
+	row := checkRows(t, out)["accounts"]
+	has(t, "a default of a later Hand", row[1], "update Hand, or `hand account default later --clear`")
+	lacks(t, "a default of a later Hand", row[1], "fix the file")
 }
 
 func TestAccountsFaultStopsEveryStart(t *testing.T) {

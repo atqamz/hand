@@ -60,10 +60,12 @@ func TestNoStartOnAnAccountOfAHarnessThatThisHandDoesNotKnow(t *testing.T) {
 		prev     state.Attempt
 		want     string
 	}{
-		{"nothing chosen", nil, ran(""), ""},
+		{"nothing chosen", nil, state.Attempt{}, ""},
 		{"another harness's choice", state.AccountDefaults{{Harness: "claude", Name: "work"}}, state.Attempt{}, ""},
 		{"continued on one", nil, ran("work"), "a3 ran on omp (work) and this Hand does not know omp accounts"},
-		{"the fleet's", state.AccountDefaults{{Harness: "omp", Name: "work"}}, ran(""), "`hand account default omp --clear`"},
+		{"the fleet's", state.AccountDefaults{{Harness: "omp", Name: "work"}}, state.Attempt{}, "`hand account default omp --clear`"},
+		{"continued on default under a named one", state.AccountDefaults{{Harness: "omp", Name: "work"}}, ran("default"), ""},
+		{"continued with no account noted under a named one", state.AccountDefaults{{Project: "app", Harness: "omp", Name: "work"}}, ran(""), ""},
 		{"the project's default over the fleet's account", state.AccountDefaults{{Harness: "omp", Name: "work"}, {Project: "app", Harness: "omp", Name: "default"}}, state.Attempt{}, ""},
 	}
 	for _, c := range cases {
