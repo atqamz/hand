@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -296,7 +297,12 @@ func cutTurn(text, role string) string {
 }
 
 func (b *Board) workerTurns(ctx context.Context, a state.Attempt) workerView {
-	if a.Harness != "copilot" || b.o.Transcript == nil {
+	switch {
+	case a.RunnerID != 0:
+		return workerView{Note: "This worker runs on a paired machine. Its conversation is not shown yet."}
+	case a.Harness != "copilot" && a.Harness != "claude":
+		return workerView{Note: "The conversation of a worker on " + a.Harness + " is not shown yet."}
+	case b.o.Transcript == nil:
 		return workerView{}
 	}
 	v := workerView{Shown: true}
@@ -306,9 +312,17 @@ func (b *Board) workerTurns(ctx context.Context, a state.Attempt) workerView {
 		return v
 	}
 	id := a.Argv[i+1]
-	entries, err := b.o.Transcript.Read(ctx, a.Harness, id, b.o.Home)
+	var entries []transcript.Entry
+	var err error
+	if a.Harness == "claude" {
+		var said transcript.Conversation
+		said, err = b.claudeWorker(ctx, a, id)
+		entries, v.More = said.Entries, said.More
+	} else {
+		entries, err = b.o.Transcript.Read(ctx, a.Harness, id, b.o.Home)
+	}
 	if err != nil {
-		v.Note = Scrub(err.Error())
+		v.Note = unread(err)
 		return v
 	}
 	if n := len(entries) - historyLimit; n > 0 {
@@ -323,10 +337,34 @@ func (b *Board) workerTurns(ctx context.Context, a state.Attempt) workerView {
 		e.Text = cutTurn(hide(e.Text), e.Role)
 		v.Turns = append(v.Turns, e)
 	}
+	if a.Harness == "claude" {
+		return v
+	}
 	st := b.o.Transcript.Status(a.Harness, id)
 	v.Answered = st.Model
 	if st.Model != "" && st.Selected != "" && !strings.EqualFold(st.Selected, "auto") && st.Selected != st.Model {
 		v.Model = "Asked for " + st.Selected + ", answered by " + st.Model + "."
 	}
 	return v
+}
+
+func (b *Board) claudeWorker(ctx context.Context, a state.Attempt, id string) (transcript.Conversation, error) {
+	ctx, cancel := context.WithTimeout(ctx, doingWait)
+	defer cancel()
+	if b.o.Harness.Getenv != nil {
+		b.o.Transcript.Prefer(id, harness.AccountFolder(b.o.Harness.Getenv, a.Harness, a.Account))
+	}
+	return b.o.Transcript.Worker(ctx, id)
+}
+
+func unread(err error) string {
+	switch {
+	case errors.Is(err, transcript.ErrNoSession):
+		return "There is no session file: the worker has not written one yet, or the harness has deleted it."
+	case errors.Is(err, context.DeadlineExceeded):
+		return "Reading the session file took too long. Hand tries again when this page is read again."
+	case errors.Is(err, transcript.ErrUnreadable), errors.Is(err, transcript.ErrTooLarge), errors.Is(err, transcript.ErrMoving):
+		return "Hand cannot show the conversation: " + err.Error() + "."
+	}
+	return "Hand cannot read the session file: " + Scrub(err.Error())
 }

@@ -97,6 +97,9 @@ func TestTheStatusAndTheAttemptsNameTheirMachinesOnlyWithAPairedRunner(t *testin
 			t.Errorf("GET %s does not name the runner: %s", path, body)
 		}
 	}
+	if body, _ := read("attempt/a2"); !strings.Contains(body, `"note":"This worker runs on a paired machine. Its conversation is not shown yet."`) {
+		t.Errorf("an attempt on a runner does not say that its conversation is not shown: %s", body)
+	}
 
 	rig.later.Store(int64(state.RunnerSilentAfter))
 	rn, err := rig.st.Runner(ctx, attic)

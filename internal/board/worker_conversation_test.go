@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -117,7 +118,7 @@ func TestAWorkersConversationHidesSecretsBeforeItIsCut(t *testing.T) {
 		"address, query":   "https://example.org/x?access_token=" + part(24),
 		"stored value":     madeUpValue,
 	}
-	for _, harness := range []string{"copilot"} {
+	for _, harness := range []string{"claude", "copilot"} {
 		t.Run(harness, func(t *testing.T) {
 			fx := conversationFixture(t)
 			if rec := apiPost(t, fx.handler(), "/api/v1/secrets", map[string]string{"name": "stored", "note": "", "value": madeUpValue}, token, true); rec.Code != 200 {
@@ -154,5 +155,61 @@ func TestAWorkersConversationHidesSecretsBeforeItIsCut(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestAWorkersConversationIsReadWhereverItCanBeAndSaysWhyNot(t *testing.T) {
+	fx := conversationFixture(t)
+	const one, two = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+	first := workerOn(t, fx, "claude", one, says("claude", "I read "+workerHome+"/notes/a.md, not "+workerHome+"2/b.md."), runs("claude", "go test ./harbour"))
+	second := workerOn(t, fx, "claude", two)
+	d, text := conversation(t, fx, first)
+	if want := "worker: I read ~/notes/a.md, not " + workerHome + "2/b.md.\ntool: Ran go test ./harbour"; text != want || !d.Transcript.Shown || d.Transcript.Turns[0].At != "2026-11-01T04:00:00Z" {
+		t.Fatalf("shown %+v\nwant %s", d.Transcript, want)
+	}
+	if d, _ := conversation(t, fx, second); !d.Transcript.Shown || len(d.Transcript.Turns) != 0 || !strings.HasPrefix(d.Transcript.Note, "There is no session file") {
+		t.Fatalf("no file: %+v", d.Transcript)
+	}
+	h := fx.handler()
+	var wg sync.WaitGroup
+	for range 4 {
+		for a, want := range map[int64]string{first.ID: "./harbour", second.ID: "message"} {
+			wg.Go(func() {
+				for range 10 {
+					rec := request(h, "GET", "/api/v1/attempt/"+state.AttemptRef(a), nil, true)
+					if rec.Code != 200 || a == first.ID && !strings.Contains(rec.Body.String(), want) || a == second.ID && strings.Contains(rec.Body.String(), "./harbour") {
+						t.Errorf("a%d = %d %s", a, rec.Code, rec.Body)
+					}
+				}
+			})
+		}
+		path := writeSession(t, fx, "claude", two, says("claude", "A new message."))
+		later := time.Now().Add(time.Second)
+		if err := os.Chtimes(path, later, later); err != nil {
+			t.Error(err)
+		}
+	}
+	wg.Wait()
+	if _, text := conversation(t, fx, second); strings.Count(text, "A new message.") != 4 {
+		t.Fatalf("after four lines: %s", text)
+	}
+	if _, err := fx.st.EndAttempt(t.Context(), first.ID, state.AttemptStopped, "stopped by operator"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.st.CleanAttempt(t.Context(), first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, text := conversation(t, fx, first); !strings.Contains(text, "./harbour") {
+		t.Fatalf("after stop and clean: %s", text)
+	}
+	codex := attempt(t, fx.st, active(t, fx.st, "Codex work").ID, state.AttemptRunning, "")
+	if d, _ := conversation(t, fx, codex); d.Transcript.Shown || d.Transcript.Note != "The conversation of a worker on codex is not shown yet." {
+		t.Fatalf("another harness: %+v", d.Transcript)
+	}
+	if err := fx.st.SetSecret(t.Context(), "one", []byte("sealed"), nil); err != nil {
+		t.Fatal(err)
+	}
+	if d, text := conversation(t, fx, second); text != "" || d.Doing != nil || !strings.HasPrefix(d.Transcript.Note, "A stored secret of this fleet cannot be read") {
+		t.Fatalf("a secret that cannot be read: %+v, doing %v", d.Transcript, d.Doing)
 	}
 }
