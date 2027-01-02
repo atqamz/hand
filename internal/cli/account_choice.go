@@ -53,7 +53,28 @@ func pickAccount(defaults state.AccountDefaults, project, harnessName, given str
 	return state.DefaultAccount, ""
 }
 
+func unknownChoice(defaults state.AccountDefaults, verb, project, harnessName string, prev state.Attempt) error {
+	unknown := harness.UnknownAccounts(harnessName)
+	if unknown == nil {
+		return nil
+	}
+	if prev.Harness == harnessName && prev.Account != "" && prev.Account != state.DefaultAccount {
+		return fmt.Errorf("%w: %s: %s ran on %s and %v; update Hand, or start without --continue", state.ErrConflict, verb, state.AttemptRef(prev.ID), state.AccountLabel(harnessName, prev.Account), unknown)
+	}
+	name, clear := defaults.Named(project, harnessName), "--project "+project+" "
+	if name == "" || project == "" {
+		name, clear = defaults.Named("", harnessName), ""
+	}
+	if name == "" || name == state.DefaultAccount {
+		return nil
+	}
+	return fmt.Errorf("%w: %s: the chosen account is %s and %v; update Hand, or run `hand account default %s%s --clear`", state.ErrConflict, verb, state.AccountLabel(harnessName, name), unknown, clear, harnessName)
+}
+
 func findAccount(getenv func(string) string, harnessName, name string) (harness.Account, error) {
+	if err := harness.UnknownAccounts(harnessName); err != nil {
+		return harness.Account{}, err
+	}
 	accounts, err := harness.LoadAccounts(getenv)
 	if err != nil {
 		return harness.Account{}, errors.New(strings.TrimPrefix(err.Error(), state.ErrInvalid.Error()+": "))
@@ -88,15 +109,16 @@ func (r *runner) accountReady(ctx context.Context, verb string, a harness.Accoun
 }
 
 func (r *runner) chooseAccount(ctx context.Context, st *state.Store, verb, project, harnessName, given string, prev state.Attempt, anyway bool) (accountChoice, error) {
-	if harness.AccountVar(harnessName) == "" {
-		if given != "" {
-			return accountChoice{}, usageError{verb + ": --account is only for claude and codex, not " + harnessName}
-		}
-		return accountChoice{}, nil
+	unknown := harness.AccountVar(harnessName) == ""
+	if unknown && given != "" {
+		return accountChoice{}, usageError{verb + ": --account is only for claude and codex, not " + harnessName}
 	}
 	defaults, err := st.AccountDefaults(ctx)
 	if err != nil {
 		return accountChoice{}, err
+	}
+	if unknown {
+		return accountChoice{}, unknownChoice(defaults, verb, project, harnessName, prev)
 	}
 	var c accountChoice
 	c.name, c.source = pickAccount(defaults, project, harnessName, given, prev)
@@ -198,7 +220,7 @@ func cmdAccountDefault(r *runner, args []string) error {
 	if !show && (*clear && len(pos) != 1 || !*clear && len(pos) != 2) {
 		return usageError{"account default: give HARNESS ACCOUNT, HARNESS --clear, or nothing"}
 	}
-	if !show && harness.AccountVar(pos[0]) == "" {
+	if !show && harness.AccountVar(pos[0]) == "" && (!*clear || !slices.Contains(state.Harnesses, pos[0])) {
 		return usageError{"account default: HARNESS is claude or codex, not " + pos[0]}
 	}
 	st, err := r.store()

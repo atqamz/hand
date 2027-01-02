@@ -96,6 +96,9 @@ func startOnRunner(r *runner, name string, taskID int64, spec harness.Spec, prom
 	if err != nil {
 		return err
 	}
+	if err := unknownChoice(defaults, "attempt start", project.Name, spec.Harness, prev); err != nil {
+		return err
+	}
 	var chosen accountChoice
 	chosen.name, chosen.source = pickAccount(defaults, project.Name, spec.Harness, account, prev)
 	accounts, _ := harness.LoadAccounts(r.env.Getenv)

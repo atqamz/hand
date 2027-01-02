@@ -3,6 +3,7 @@ package cli_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/atqamz/hand/internal/fakebin"
+	"github.com/atqamz/hand/internal/state"
 )
 
 func accountStart(fx *attemptFixture, task string, extra ...string) []string {
@@ -81,6 +83,46 @@ func TestAttemptStartUsesTheChosenAccount(t *testing.T) {
 			t.Errorf("account default %q: exit %d: %s", tc.args, code, errOut)
 		}
 	}
+}
+
+func TestALaterHandsAccountsAreSkippedAndNeverUsed(t *testing.T) {
+	t.Parallel()
+	fx := newAttemptFixture(t)
+	h := fx.h
+	fakebin.Install(t, h.vars["PATH"], "omp", "args", map[string]string{"out": filepath.Join(t.TempDir(), "args")})
+	fakebin.Install(t, h.vars["PATH"], "claude", "account", map[string]string{"log": filepath.Join(t.TempDir(), "calls"), "var": "CLAUDE_CONFIG_DIR"})
+	work := t.TempDir()
+	if err := os.WriteFile(filepath.Join(work, "signed"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	folder, err := json.Marshal(work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(h.vars["SECONDHAND_HOME"], "accounts.json"), fmt.Appendf(nil, `{"omp":{"work":{"folder":%s}},"claude":{"work":%s}}`, folder, folder), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	has(t, "account", h.ok("account"), "claude,work,", "skipped: omp (this Hand does not know it)\n")
+	st, err := state.Open(filepath.Join(h.home, "hand.db"), h.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	omp := []string{"attempt", "start", "--harness", "omp", "--model", "gpt", "--effort", "low", "--prompt-file", fx.brief, "t1"}
+	for project, clear := range map[string][]string{"": nil, "app": {"--project", "app"}} {
+		if _, err := st.SetAccountDefault(t.Context(), project, "omp", "work"); err != nil {
+			t.Fatal(err)
+		}
+		args := append(append([]string{"account", "default"}, clear...), "omp")
+		if _, errOut, code := h.run(omp...); code != 3 || !strings.Contains(errOut, "omp (work) and this Hand does not know omp accounts") || !strings.Contains(errOut, strings.Join(args, " ")+" --clear") {
+			t.Errorf("start on a default of %q: exit %d: %s", project, code, errOut)
+		}
+		if _, errOut, code := h.run(append(args, "work")...); code != 2 || !strings.Contains(errOut, "claude or codex") {
+			t.Errorf("set a default of %q: exit %d: %s", project, code, errOut)
+		}
+		has(t, "clear", h.ok(append(args, "--clear")...), "status: cleared\n")
+	}
+	has(t, "claude", h.ok(accountStart(fx, "t1", "--account", "work")...), "account: work (--account)\n")
 }
 
 func TestAttemptStartRefusesAnAccountItCannotUse(t *testing.T) {

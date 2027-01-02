@@ -49,7 +49,12 @@ func TestAChangeOfTheAccountsKeepsTheRestOfTheFile(t *testing.T) {
 	remove := func(harness, name string, before func(Account) error) func(writeRig) error {
 		return func(r writeRig) error { return RemoveAccount(r.getenv, harness, name, before, keepAccount) }
 	}
+	hold := func(harness, name string) func(writeRig) error {
+		return func(r writeRig) error { _, _, err := HoldSignIn(r.getenv, harness, name); return err }
+	}
 	const listed = `{"note":{"z":1,"a":[2.50]},"claude":{"work":"ROOT/w","side":"ROOT/s"}}`
+	const omp = `"omp":{"work":{"folder":"ROOT/o","seen":[1.50,null]},"default":true}`
+	const later = `{` + omp + `,"claude":{"work":"ROOT/w"},"opencode":["b",{"z":1,"a":2}],"omp":7}`
 	for _, c := range []struct {
 		name, before string
 		change       func(writeRig) error
@@ -61,6 +66,11 @@ func TestAChangeOfTheAccountsKeepsTheRestOfTheFile(t *testing.T) {
 		{"add beside what Hand does not know", listed, add("claude", "new"), `{"note":{"z":1,"a":[2.50]},"claude":{"work":"ROOT/w","side":"ROOT/s","new":"ROOT/accounts/claude-new"}}`, nil, ""},
 		{"add after a byte order mark", "\ufeff" + `{"claude":{}}`, add("claude", "new"), `{"claude":{"new":"ROOT/accounts/claude-new"}}`, nil, ""},
 		{"remove", listed, remove("claude", "work", keepAccount), `{"note":{"z":1,"a":[2.50]},"claude":{"side":"ROOT/s"}}`, nil, ""},
+		{"add to a later Hand's file", later, add("claude", "new"), `{` + omp + `,"claude":{"work":"ROOT/w","new":"ROOT/accounts/claude-new"},"opencode":["b",{"z":1,"a":2}],"omp":7}`, nil, ""},
+		{"remove from a later Hand's file", later, remove("claude", "work", keepAccount), `{` + omp + `,"claude":{},"opencode":["b",{"z":1,"a":2}],"omp":7}`, nil, ""},
+		{"remove a later Hand's account", later, remove("omp", "work", keepAccount), "", state.ErrNotFound, "does not know omp accounts"},
+		{"sign in to a later Hand's account", later, hold("omp", "work"), "", state.ErrNotFound, "does not know omp accounts"},
+		{"add beside a key that is no name", `{"Claude":{}}`, add("claude", "new"), "", state.ErrInvalid, "not claude or codex"},
 		{"remove a used one", listed, remove("claude", "work", func(Account) error { return stop }), "", stop, "a worker uses it"},
 		{"remove an unlisted one", listed, remove("codex", "work", keepAccount), "", state.ErrNotFound, `no codex account "work"`},
 		{"add a listed name", listed, add("claude", "work"), "", state.ErrConflict, "listed already"},
@@ -107,6 +117,9 @@ func TestAChangeOfTheAccountsKeepsTheRestOfTheFile(t *testing.T) {
 			var flat bytes.Buffer
 			if err != nil || json.Compact(&flat, []byte(got)) != nil || flat.String() != fill(c.want) {
 				t.Fatalf("err %v, file %s, want %s", err, got, fill(c.want))
+			}
+			if _, err := LoadAccounts(r.getenv); err != nil {
+				t.Fatal(err)
 			}
 			left, _ := filepath.Glob(r.file() + "*")
 			if len(left) != 2 {
