@@ -306,6 +306,37 @@ func TestACheckThatCrossesAChangeBringsNoAccountBack(t *testing.T) {
 		tt.Frame()
 		mustNotText(t, tt, moreAttic)
 	})
+	for name, early := range map[string]bool{"a sign-in ends and the check answers at once": true, "a sign-in ends and the check answers after the page": false} {
+		t.Run(name, func(t *testing.T) {
+			f := atticFixture(t)
+			app, tt := loginsPage(t, f)
+			tt.Frame()
+			posted := postLater(app)
+			step(t, tt, checkAttic)
+			late := waitPost(t, posted)
+			app.Post = nil
+			step(t, tt, signInSide)
+			tt.Frame()
+			f.li.far["attic"].Accounts[2].State = "ok"
+			posted = postLater(app)
+			step(t, tt, "Cancel sign-in")
+			ended := waitPost(t, posted)
+			app.Post = nil
+			ended()
+			if early {
+				late()
+			}
+			tt.Frame()
+			tt.Frame()
+			if !early {
+				late()
+				tt.Frame()
+			}
+			wantChecks(t, f, 3)
+			mustText(t, tt, moreAttic)
+			mustNotText(t, tt, signInSide)
+		})
+	}
 }
 
 func TestNothingIsAddedOnAMachineThatWent(t *testing.T) {
