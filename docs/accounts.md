@@ -51,11 +51,12 @@ A new folder has none of what you set up in `~/.claude` or `~/.codex`. `hand acc
 Nothing else arrives. The settings of `~/.claude/settings.json` and `~/.codex/config.toml` stay where they are. Links follow your later edits.
 
 - Nothing that is there is overwritten or removed, and a `skills` folder that is a link is left alone. A second run adds only what is missing.
+- For Codex, your `AGENTS.override.md` is not linked beside an account's own `AGENTS.md`: Codex reads the override instead of it.
 - A skill that you delete leaves a dead link.
-- A link that cannot be made is listed, the rest is done, and the command ends with an error. On Windows a link needs Developer Mode.
+- A link that cannot be made is listed, the rest is done, and the command ends with an error; the status is `partly filled`, or `not filled` when nothing was made. On Windows a link needs Developer Mode.
 - Restart a running session of the account so that it loads all of it; a resume keeps the conversation.
 
-The `lacks` column of `hand account` names the parts that `~/.claude` or `~/.codex` has and the account has none of: `instructions`, `rules` and `skills`. `hand account default` and `hand account spare` warn about such an account. On a [second machine](second-host.md#workers-on-a-second-machine), run `hand account fill` there; it takes from that machine's own folder.
+The `lacks` column of `hand account` names the parts that the account has none of and that `hand account fill` would add: `instructions`, `rules` and `skills`. `hand account default` and `hand account spare` warn about such an account. On a [second machine](second-host.md#workers-on-a-second-machine), run `hand account fill` there; it takes from that machine's own folder.
 
 ## Check
 

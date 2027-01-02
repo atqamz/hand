@@ -22,6 +22,8 @@ const (
 	FillFailed = "failed"
 )
 
+const ownInstructions = "@~/.claude/CLAUDE.md"
+
 type Fill struct {
 	Account Account
 	From    string
@@ -33,15 +35,15 @@ type FillFile struct{ Part, File, From, State, Why string }
 var instructionFiles = map[string][]string{"claude": {"CLAUDE.md"}, "codex": {"AGENTS.md", "AGENTS.override.md"}}
 
 func Lacks(getenv func(string) string, a Account) []string {
-	own := ownFolder(getenv, a.Harness)
-	if info, err := os.Stat(a.Folder); err != nil || !info.IsDir() || own == "" || SameFolder(a.Folder, own) {
+	f, err := PlanFill(getenv, a)
+	if err != nil {
 		return nil
 	}
-	mine, theirs := fillParts(own, a.Harness), fillParts(a.Folder, a.Harness)
+	theirs := fillParts(a.Folder, a.Harness)
 	var out []string
-	for _, part := range []string{"instructions", "rules", "skills"} {
-		if mine[part] && !theirs[part] {
-			out = append(out, part)
+	for _, row := range f.Files {
+		if row.State == FillNew && !theirs[row.Part] && !slices.Contains(out, row.Part) {
+			out = append(out, row.Part)
 		}
 	}
 	return out
@@ -118,11 +120,31 @@ func (f *Fill) file(part, name string) {
 	if info, err := os.Lstat(filepath.Join(f.Account.Folder, "skills")); part == "skills" && err == nil && !info.IsDir() {
 		row.State, row.Why = FillKept, "skills is not a folder of its own"
 	}
+	switch {
+	case row.State != FillNew || part != "instructions":
+	case f.Account.Harness == "claude":
+		row.Why = "one line: " + ownInstructions
+	case name == "AGENTS.override.md" && f.hasOtherInstructions():
+		row.State, row.Why = FillKept, "Codex would read it instead of the account's own AGENTS.md"
+	}
 	f.Files = append(f.Files, row)
+}
+
+func (f *Fill) hasOtherInstructions() bool {
+	theirs, err := os.Stat(filepath.Join(f.Account.Folder, "AGENTS.md"))
+	if err != nil {
+		return false
+	}
+	mine, err := os.Stat(filepath.Join(f.From, "AGENTS.md"))
+	return err != nil || !os.SameFile(mine, theirs)
 }
 
 func (f *Fill) New() bool {
 	return slices.ContainsFunc(f.Files, func(r FillFile) bool { return r.State == FillNew })
+}
+
+func (f *Fill) Made() bool {
+	return slices.ContainsFunc(f.Files, func(r FillFile) bool { return r.State == FillMade })
 }
 
 func (f *Fill) Apply() error {
@@ -146,14 +168,18 @@ func (f *Fill) Apply() error {
 		switch {
 		case err != nil:
 		case f.Account.Harness == "claude" && row.Part == "instructions":
-			err = writeNew(target, "@~/.claude/CLAUDE.md\n")
+			err = writeNew(target, ownInstructions+"\n")
 		default:
 			err = os.Symlink(row.From, target)
 		}
 		f.Files[i].State, f.Files[i].Why = made(err)
 	}
 	if len(failed) > 0 {
-		return fmt.Errorf("%w: not all of it was made, the rest is done: %s", state.ErrConflict, Shown(strings.Join(failed, "; ")))
+		done := "nothing was made"
+		if f.Made() {
+			done = "not all of it was made, the rest is done"
+		}
+		return fmt.Errorf("%w: %s: %s", state.ErrConflict, done, Shown(strings.Join(failed, "; ")))
 	}
 	return nil
 }
@@ -164,7 +190,10 @@ func writeNew(path, text string) error {
 		return err
 	}
 	_, err = w.WriteString(text)
-	return errors.Join(err, w.Close())
+	if err = errors.Join(err, w.Close()); err != nil {
+		return errors.Join(err, os.Remove(path))
+	}
+	return nil
 }
 
 func Shown(s string) string {

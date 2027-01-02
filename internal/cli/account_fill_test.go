@@ -3,6 +3,7 @@ package cli_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -34,9 +35,25 @@ func TestAccountFillShowsThePlanAndWritesOnlyOnYes(t *testing.T) {
 	has(t, "account spare", h.ok("account", "spare", "claude", "side"), "claude (side) lacks instructions, skills")
 
 	plan := h.ok("account", "fill", "claude", "work")
-	has(t, "plan", plan, "status: planned", "instructions,CLAUDE.md,CLAUDE.md,new", "--yes")
+	has(t, "plan", plan, "status: planned", "instructions,CLAUDE.md,CLAUDE.md,new", "one line: @~/.claude/CLAUDE.md", "--yes")
 	if entries, err := os.ReadDir(folder); err != nil || len(entries) != 0 {
 		t.Fatalf("the plan wrote %v, %v", entries, err)
+	}
+
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		if err := os.Chmod(folder, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		stdout, stderr, code := h.run("account", "fill", "claude", "work", "--yes")
+		if err := os.Chmod(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		out := stdout + stderr
+		has(t, "closed folder", out, "status: not filled", "nothing was made")
+		lacks(t, "closed folder", out, "restart a running session")
+		if code == 0 {
+			t.Errorf("a fill that made nothing ended with 0")
+		}
 	}
 
 	filled := h.ok("account", "fill", "claude", "work", "--yes")

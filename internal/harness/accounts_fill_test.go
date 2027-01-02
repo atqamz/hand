@@ -124,6 +124,9 @@ func TestFillByHarnessAndState(t *testing.T) {
 			own:     map[string]string{"AGENTS.md": "a", "AGENTS.override.md": "b", "skills/s/SKILL.md": "c", "rules/allow.rules": "d", "config.toml": "e", "auth.json": "f", "hooks.json": "g"},
 			account: map[string]string{},
 			lacks:   []string{"instructions", "skills"}, made: []string{"AGENTS.md", "AGENTS.override.md", "skills/s"}},
+		{name: "codex keeps its own instructions in force", harness: "codex",
+			own:     map[string]string{"AGENTS.md": "a", "AGENTS.override.md": "b"},
+			account: map[string]string{"AGENTS.md": "c"}},
 		{name: "nothing of your own", harness: "claude", own: map[string]string{"settings.json": `{"model": "opus"}`}, account: map[string]string{}},
 		{name: "a filled account keeps its own", harness: "claude", own: map[string]string{"CLAUDE.md": "a"}, account: map[string]string{"CLAUDE.md": "b"}},
 	} {
@@ -172,6 +175,9 @@ func TestFillLeavesALinkedSkillsFolderAlone(t *testing.T) {
 	}
 	if got := tree(t, elsewhere); len(got) != 0 {
 		t.Fatalf("written through a link: %q", got)
+	}
+	if got := Lacks(env, a); got != nil {
+		t.Fatalf("lacks %q, which the fill does not add", got)
 	}
 }
 

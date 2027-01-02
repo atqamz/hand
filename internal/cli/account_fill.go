@@ -49,7 +49,10 @@ func cmdAccountFill(r *runner, args []string) error {
 	case *yes:
 		status = "filled"
 		if failed = f.Apply(); failed != nil {
-			status = "partly filled"
+			status = "not filled"
+			if f.Made() {
+				status = "partly filled"
+			}
 		}
 	}
 	var d toon.Doc
@@ -61,7 +64,7 @@ func cmdAccountFill(r *runner, args []string) error {
 	switch {
 	case status == "planned":
 		d.Help("nothing is written yet; `hand account fill "+a.Harness+" "+a.Name+" --yes` writes what is marked new", "nothing that is there is overwritten or removed")
-	case *yes && status != "nothing to take" && status != "nothing to add":
+	case f.Made():
 		d.Help("restart a running session of " + state.AccountLabel(a.Harness, a.Name) + " so that it loads all of it; a resume keeps the conversation")
 	}
 	if err := r.print(&d); err != nil {
