@@ -46,6 +46,7 @@ Refs stay as Hand prints them: tasks `tN`, attempts `aN`, decisions `dN`, report
 | `updated_at` | string | RFC 3339 timestamp |
 | `finished_at` | string | Time it became `done` or `abandoned`, or `""` while open |
 | `former_titles` | array of strings | Earlier titles, newest first |
+| `project_names` | array of strings | Project names that `hand project retire` left on the task for history search |
 | `files` | array | Attached inbox names ordered by `name`: `{name, added_at}` |
 
 ### `attempts.jsonl`

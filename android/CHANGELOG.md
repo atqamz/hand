@@ -4,6 +4,7 @@ The release job takes the section of the tag's version as the release notes; a t
 
 ## 0.2.0
 
+- Fixed: the Tasks project filter reads the project names again each time the tab opens, so a project taken off the list with `hand project retire` no longer stays in it.
 - With a second machine paired, the Tasks tab names each worker's machine, says **unreachable** for a running task whose machine is not heard, and has a **Machines** list.
 - Needs shows when a Claude account is at your own share of the week, when more opens and which workers wait.
 - A task, report, decision and attempt page has **Ask about this**: it puts `About <ref>: ` into the Chat draft and opens Chat.

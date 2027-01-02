@@ -97,13 +97,14 @@ func (s *Store) addTask(ctx context.Context, parent int64, project, title, goal,
 	now := s.stamp()
 	t := Task{Project: project, Title: title, Goal: goal, Status: StatusInbox, CreatedAt: now, UpdatedAt: now, ParentID: parent}
 	err = s.tx(ctx, func(tx *sql.Tx) error {
-		var n int
-		if err := tx.QueryRow(`SELECT count(*) FROM project WHERE name = ?`, project).Scan(&n); err != nil {
+		p, err := projectRow(tx, project)
+		if err != nil {
 			return err
 		}
-		if n == 0 {
-			return fmt.Errorf("%w: project %s", ErrNotFound, project)
+		if p.Retired != "" {
+			return retiredRefusal(project)
 		}
+		var n int
 		var up any
 		detail := ""
 		if parent != 0 {
@@ -252,8 +253,8 @@ func (s *Store) SearchTasks(ctx context.Context, q TaskQuery) ([]Task, int, erro
 		args = append(args, d.value)
 	}
 	for _, w := range strings.Fields(strings.ToLower(q.Q)) {
-		where = append(where, `(instr(unicode_lower(t.title), ?) > 0 OR instr(unicode_lower(t.former_titles), ?) > 0 OR instr(unicode_lower(t.goal), ?) > 0 OR 't' || t.id = ?)`)
-		args = append(args, w, w, w, w)
+		where = append(where, `(instr(unicode_lower(t.title), ?) > 0 OR instr(unicode_lower(t.former_titles), ?) > 0 OR instr(unicode_lower(t.project_names), ?) > 0 OR instr(unicode_lower(t.goal), ?) > 0 OR 't' || t.id = ?)`)
+		args = append(args, w, w, w, w, w)
 	}
 	from := ` FROM task t LEFT JOIN (SELECT task_id, max(at) AS at FROM event WHERE kind IN ('task.done', 'task.abandoned') GROUP BY task_id) f ON f.task_id = t.id`
 	if len(where) > 0 {

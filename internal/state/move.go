@@ -100,6 +100,10 @@ func (s *Store) readCompat(q string) string {
 	if s.schema == 0 {
 		return q
 	}
+	if s.schema < 52 {
+		q = strings.Replace(q, "created_at, retired_at FROM project", "created_at, '' FROM project", 1)
+		q = strings.Replace(q, " WHERE project NOT IN (SELECT name FROM project WHERE retired_at != '')", "", 1)
+	}
 	if s.schema < 50 {
 		q = strings.Replace(q, ", account, spare, ", ", account, 0, ", 1)
 	}

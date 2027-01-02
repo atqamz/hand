@@ -412,7 +412,10 @@ func planImport(ctx context.Context, src *sql.DB, dst importQueryer, o ImportOpt
 	byRepo := map[string]Project{}
 	for _, pr := range dstProjects {
 		byName[pr.Name] = pr
-		byRepo[importCanonical(o.DestHome, pr.Repo)] = pr
+		canonical := importCanonical(o.DestHome, pr.Repo)
+		if have, ok := byRepo[canonical]; !ok || pr.Retired == "" || have.Retired != "" {
+			byRepo[canonical] = pr
+		}
 	}
 	projectOf := map[string]string{}
 	for _, pr := range srcProjects {
@@ -432,7 +435,7 @@ func planImport(ctx context.Context, src *sql.DB, dst importQueryer, o ImportOpt
 			continue
 		}
 		stored := storedPath(o.DestHome, repo)
-		p.projects = append(p.projects, Project{Name: pr.Name, Repo: stored, Settings: pr.Settings, CreatedAt: pr.CreatedAt})
+		p.projects = append(p.projects, Project{Name: pr.Name, Repo: stored, Settings: pr.Settings, CreatedAt: pr.CreatedAt, Retired: pr.Retired})
 		byName[pr.Name] = Project{Name: pr.Name, Repo: repo}
 		byRepo[canonical] = Project{Name: pr.Name, Repo: repo}
 		projectOf[pr.Name] = pr.Name
@@ -493,7 +496,7 @@ func planImport(ctx context.Context, src *sql.DB, dst importQueryer, o ImportOpt
 }
 
 func importProjects(ctx context.Context, q importQueryer) ([]Project, error) {
-	rows, err := q.QueryContext(ctx, `SELECT name, repo, settings, created_at FROM project ORDER BY name`)
+	rows, err := q.QueryContext(ctx, `SELECT name, repo, settings, created_at, retired_at FROM project ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -501,7 +504,7 @@ func importProjects(ctx context.Context, q importQueryer) ([]Project, error) {
 	var out []Project
 	for rows.Next() {
 		var p Project
-		if err := rows.Scan(&p.Name, &p.Repo, &p.Settings, &p.CreatedAt); err != nil {
+		if err := rows.Scan(&p.Name, &p.Repo, &p.Settings, &p.CreatedAt, &p.Retired); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -701,7 +704,7 @@ func importContext(s string, start, end int) string {
 
 func insertImport(ctx context.Context, tx *sql.Tx, at string, o ImportOptions, p importPlan) error {
 	for _, pr := range p.projects {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO project(name, repo, settings, created_at) VALUES (?, ?, ?, ?)`, pr.Name, pr.Repo, pr.Settings, pr.CreatedAt); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO project(name, repo, settings, created_at, retired_at) VALUES (?, ?, ?, ?, ?)`, pr.Name, pr.Repo, pr.Settings, pr.CreatedAt, pr.Retired); err != nil {
 			return err
 		}
 	}

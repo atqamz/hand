@@ -32,6 +32,7 @@ type Project struct {
 	Repo      string
 	Settings  string
 	CreatedAt string
+	Retired   string
 }
 
 func (s *Store) AddProject(ctx context.Context, name, repo, settings string) (Project, error) {
@@ -45,6 +46,10 @@ func (s *Store) AddProject(ctx context.Context, name, repo, settings string) (Pr
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`INSERT INTO project(name, repo, settings, created_at) VALUES (?, ?, ?, ?)`, p.Name, s.stored(p.Repo), p.Settings, p.CreatedAt); err != nil {
 			if isUnique(err) {
+				var retired string
+				if tx.QueryRow(`SELECT retired_at FROM project WHERE name = ?`, p.Name).Scan(&retired) == nil && retired != "" {
+					return fmt.Errorf("%w: project %s already exists, off the list; run `hand project restore %s` to bring it back", ErrConflict, name, name)
+				}
 				return fmt.Errorf("%w: project %s already exists", ErrConflict, name)
 			}
 			return err
@@ -54,8 +59,14 @@ func (s *Store) AddProject(ctx context.Context, name, repo, settings string) (Pr
 	return p, err
 }
 
+// Projects leaves out the projects that are off the list; AllProjects has them too.
 func (s *Store) Projects(ctx context.Context) ([]Project, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT name, repo, settings, created_at FROM project ORDER BY name`)
+	all, err := s.AllProjects(ctx)
+	return slices.DeleteFunc(all, func(p Project) bool { return p.Retired != "" }), err
+}
+
+func (s *Store) AllProjects(ctx context.Context) ([]Project, error) {
+	rows, err := s.db.QueryContext(ctx, s.readCompat(`SELECT name, repo, settings, created_at, retired_at FROM project ORDER BY name`))
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +74,7 @@ func (s *Store) Projects(ctx context.Context) ([]Project, error) {
 	var out []Project
 	for rows.Next() {
 		var p Project
-		if err := rows.Scan(&p.Name, &p.Repo, &p.Settings, &p.CreatedAt); err != nil {
+		if err := rows.Scan(&p.Name, &p.Repo, &p.Settings, &p.CreatedAt, &p.Retired); err != nil {
 			return nil, err
 		}
 		p.Repo = s.resolved(p.Repo)
@@ -74,7 +85,7 @@ func (s *Store) Projects(ctx context.Context) ([]Project, error) {
 
 func (s *Store) Project(ctx context.Context, name string) (Project, error) {
 	var p Project
-	err := s.db.QueryRowContext(ctx, `SELECT name, repo, settings, created_at FROM project WHERE name = ?`, name).Scan(&p.Name, &p.Repo, &p.Settings, &p.CreatedAt)
+	err := s.db.QueryRowContext(ctx, s.readCompat(`SELECT name, repo, settings, created_at, retired_at FROM project WHERE name = ?`), name).Scan(&p.Name, &p.Repo, &p.Settings, &p.CreatedAt, &p.Retired)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Project{}, fmt.Errorf("%w: project %s", ErrNotFound, name)
 	}
