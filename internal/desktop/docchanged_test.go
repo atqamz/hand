@@ -1021,7 +1021,6 @@ func TestACompareIsDroppedWhenFollowFinishedALineMeanwhile(t *testing.T) {
 }
 
 func TestScenesAChangedDocument(t *testing.T) {
-	pinZone(t)
 	for _, dark := range []bool{false, true} {
 		name := "222-doc-changed-1100x760-light"
 		if dark {

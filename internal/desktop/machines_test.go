@@ -46,7 +46,6 @@ func machinePair(host, runner string) []desktop.Machine {
 }
 
 func TestScenesMachines(t *testing.T) {
-	inUTC(t)
 	const third = "Check every link in the docs"
 	silent := []desktop.Machine{{Name: "studio", State: "connected", Working: 1},
 		{Name: "attic", State: "unreachable", Working: 2, LastSeen: "2026-11-09T11:02:00Z", OpenOrders: 1}}

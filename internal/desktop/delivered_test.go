@@ -82,7 +82,9 @@ const (
 )
 
 func TestAllClearListsWhatWasDeliveredOnTheOperatorsDay(t *testing.T) {
-	inZone(t, "Asia/Bangkok")
+	if !inZone(t, "Asia/Bangkok") {
+		return
+	}
 	eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
 		h := clearWindow(t, width, height, dark, clearDay(t))
 		mustText(t, h.tt, "All clear", "Cleared 4 today", "Delivered today")
@@ -102,7 +104,9 @@ func TestAllClearListsWhatWasDeliveredOnTheOperatorsDay(t *testing.T) {
 }
 
 func TestTheListOfDeliveriesSaysWhenItMayBeCutOff(t *testing.T) {
-	inZone(t, "Asia/Bangkok")
+	if !inZone(t, "Asia/Bangkok") {
+		return
+	}
 	for name, tc := range map[string]struct {
 		change func(ts *desktop.Tasks)
 		more   bool
@@ -142,7 +146,9 @@ func TestTheListOfDeliveriesSaysWhenItMayBeCutOff(t *testing.T) {
 }
 
 func TestDeliveriesShowOnlyWhenAllIsClear(t *testing.T) {
-	inZone(t, "Asia/Bangkok")
+	if !inZone(t, "Asia/Bangkok") {
+		return
+	}
 	for name, change := range map[string]func(f *fixture){
 		"a need waits": func(f *fixture) {
 			setStatus(f, func(st *desktop.Status) { st.Needs.Items, st.Needs.Waiting = []desktop.Need{reportNeed("r1")}, 1 })
@@ -168,7 +174,9 @@ func TestDeliveriesShowOnlyWhenAllIsClear(t *testing.T) {
 }
 
 func TestAFailedReadIsNeitherAllClearNorADayOfDeliveries(t *testing.T) {
-	inZone(t, "Asia/Bangkok")
+	if !inZone(t, "Asia/Bangkok") {
+		return
+	}
 	for name, tc := range map[string]struct {
 		fail  func(f *fixture)
 		clear bool
@@ -205,7 +213,9 @@ func TestAFailedReadIsNeitherAllClearNorADayOfDeliveries(t *testing.T) {
 }
 
 func TestADeliveryOpensWhatItNamesAndClosesBackToItsRow(t *testing.T) {
-	inZone(t, "Asia/Bangkok")
+	if !inZone(t, "Asia/Bangkok") {
+		return
+	}
 	for label, tc := range map[string]struct {
 		url    string
 		screen desktop.Screen
@@ -242,7 +252,9 @@ func TestADeliveryOpensWhatItNamesAndClosesBackToItsRow(t *testing.T) {
 }
 
 func TestClosingADeliveryWhoseRowIsGoneKeepsTheKeysOnTheBoard(t *testing.T) {
-	inZone(t, "Asia/Bangkok")
+	if !inZone(t, "Asia/Bangkok") {
+		return
+	}
 	eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
 		h := clearWindow(t, width, height, dark, clearDay(t))
 		h.tabTo(doneDoc)
@@ -266,7 +278,9 @@ func TestClosingADeliveryWhoseRowIsGoneKeepsTheKeysOnTheBoard(t *testing.T) {
 }
 
 func TestADeliveryWithoutAPageOpensItsTask(t *testing.T) {
-	inZone(t, "Asia/Bangkok")
+	if !inZone(t, "Asia/Bangkok") {
+		return
+	}
 	eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
 		f := clearDay(t)
 		ts := f.tasks[fleetID]
@@ -282,7 +296,9 @@ func TestADeliveryWithoutAPageOpensItsTask(t *testing.T) {
 }
 
 func TestADeliveryThatJustMovedIsNotOpened(t *testing.T) {
-	inZone(t, "Asia/Bangkok")
+	if !inZone(t, "Asia/Bangkok") {
+		return
+	}
 	const pr = "https://github.com/example/hand/pull/50"
 	for name, tc := range map[string]struct {
 		change func(h *heldWindow, done []desktop.TaskRow) []desktop.TaskRow
@@ -357,7 +373,9 @@ func TestADeliveryThatJustMovedIsNotOpened(t *testing.T) {
 }
 
 func TestAllClearWaitsForTheFirstRead(t *testing.T) {
-	inZone(t, "Asia/Bangkok")
+	if !inZone(t, "Asia/Bangkok") {
+		return
+	}
 	eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
 		f := clearDay(t)
 		app := newDesktop(func() (desktop.ReadModel, error) { return f, nil })
@@ -379,7 +397,6 @@ func TestAllClearWaitsForTheFirstRead(t *testing.T) {
 }
 
 func TestScenesAllClear(t *testing.T) {
-	inUTC(t)
 	for _, sc := range []struct {
 		name          string
 		width, height int

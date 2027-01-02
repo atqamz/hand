@@ -320,7 +320,6 @@ type layoutScene struct {
 func boardOpen(fx func(t *testing.T) *fixture, then func(t *testing.T, app *desktop.App, tt *ui.Tester)) func(t *testing.T, w, h int, dark bool) *ui.Tester {
 	return func(t *testing.T, w, h int, dark bool) *ui.Tester {
 		t.Helper()
-		inUTC(t)
 		app := newApp(t, fx(t))
 		tt := sized(t, app, w, h, dark)
 		if then != nil {

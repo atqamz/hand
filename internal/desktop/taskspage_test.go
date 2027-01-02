@@ -4,6 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
+	"regexp"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -81,7 +85,6 @@ func pageTwoSearch() desktop.TaskSearch {
 
 func searchApp(t *testing.T, f *fixture) (*desktop.App, *ui.Tester) {
 	t.Helper()
-	inUTC(t)
 	app := newApp(t, f)
 	app.Show(desktop.TasksScreen)
 	tt := newTester(app)
@@ -91,15 +94,34 @@ func searchApp(t *testing.T, f *fixture) (*desktop.App, *ui.Tester) {
 	return app, tt
 }
 
-func inZone(t *testing.T, name string) {
+const zoneTestEnv = "HAND_DESKTOP_ZONE_TEST"
+
+func inZone(t *testing.T, name string) bool {
 	t.Helper()
 	loc, err := time.LoadLocation(name)
 	if err != nil {
 		t.Skipf("no zone database: %v", err)
 	}
-	old := time.Local
-	time.Local = loc
-	t.Cleanup(func() { time.Local = old })
+	return inLocation(t, loc)
+}
+
+func inLocation(t *testing.T, loc *time.Location) bool {
+	t.Helper()
+	if os.Getenv(zoneTestEnv) == t.Name() {
+		time.Local = loc
+		return true
+	}
+	parts := strings.Split(t.Name(), "/")
+	for i, part := range parts {
+		parts[i] = "^" + regexp.QuoteMeta(part) + "$"
+	}
+	cmd := exec.Command(os.Args[0], "-test.run="+strings.Join(parts, "/"), "-test.count=1", "-test.v")
+	cmd.Env = append(os.Environ(), zoneTestEnv+"="+t.Name())
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "--- PASS: "+t.Name()+" (") {
+		t.Fatalf("the test in its own process: %v\n%s", err, out)
+	}
+	return false
 }
 
 func TestTheTasksPageClockFollowsTheHostZone(t *testing.T) {
@@ -119,7 +141,9 @@ func TestTheTasksPageClockFollowsTheHostZone(t *testing.T) {
 					Groups: []desktop.TaskSearchGroup{{Name: c.group, Count: 1, Tasks: []desktop.TaskSearchRow{row}}},
 				}
 				app, _ := searchApp(t, f)
-				inZone(t, c.zone)
+				if !inZone(t, c.zone) {
+					return
+				}
 				tt := sized(t, app, windowWidth, windowHeight, dark)
 				mustText(t, tt, c.group, "Fix login", c.clock)
 				mustNotText(t, tt, c.not)

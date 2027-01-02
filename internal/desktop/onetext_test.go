@@ -21,7 +21,6 @@ const (
 
 func oneFixture(t *testing.T) *fixture {
 	t.Helper()
-	inUTC(t)
 	f := withDocs(t, viewFixture(t))
 	f.features = []string{"events", "links"}
 	f.linkTable = map[string]desktop.Link{onePath: link(oneDoc)}

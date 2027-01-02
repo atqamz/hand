@@ -7,9 +7,6 @@ import (
 )
 
 func TestDividersSitAboveTheFirstEntryOfEachDay(t *testing.T) {
-	old := time.Local
-	time.Local = time.UTC
-	defer func() { time.Local = old }()
 	entries := []Entry{
 		{Role: "supervisor", No: 6, At: "2026-11-01T00:00:00Z"},
 		{Role: "supervisor", No: 5, At: "2026-10-31T23:59:59Z"},
@@ -38,9 +35,6 @@ func TestDividersSitAboveTheFirstEntryOfEachDay(t *testing.T) {
 }
 
 func TestAConversationOfOneDayHasNoDividerAndKeepsItsDates(t *testing.T) {
-	local := time.Local
-	time.Local = time.UTC
-	t.Cleanup(func() { time.Local = local })
 	rows := timelineRows([]Entry{{No: 2, At: "2026-10-31T10:00:00Z"}, {No: 1, At: "2026-10-31T09:00:00Z"}})
 	if len(rows) != 2 || !rows[0].Dated || !rows[1].Dated {
 		t.Fatalf("rows = %+v", rows)
@@ -66,9 +60,6 @@ func TestElapsedIsTheBoardsMinutesAndHours(t *testing.T) {
 }
 
 func TestTheWorkingTextNamesTheTurnTheLastOutputAndWhatItWorksOn(t *testing.T) {
-	old := time.Local
-	time.Local = time.UTC
-	defer func() { time.Local = old }()
 	now := time.Date(2026, 11, 1, 12, 4, 0, 0, time.UTC)
 	for _, tc := range []struct {
 		w    Working
@@ -104,9 +95,6 @@ func TestARepliesArrivingWhileUpAreCounted(t *testing.T) {
 }
 
 func TestAFoldedWakeNamesItsFirstAndLastMinute(t *testing.T) {
-	old := time.Local
-	time.Local = time.UTC
-	defer func() { time.Local = old }()
 	e := Entry{Role: "wakes", At: "2026-11-01T12:29:40Z", Wakes: []Entry{{At: "2026-11-01T12:28:10Z"}, {At: "2026-11-01T12:29:40Z"}}}
 	if got := wakeSpan(e); got != "12:28–12:29" {
 		t.Fatalf("span = %q", got)

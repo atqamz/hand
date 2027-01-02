@@ -13,7 +13,6 @@ import (
 
 func taskFixture(t *testing.T) *fixture {
 	t.Helper()
-	inUTC(t)
 	f := goldenFixture(t)
 	st := f.status[fleetID]
 	st.Projects = 2
@@ -577,7 +576,9 @@ func TestTheWaitDateFollowsTheHostZone(t *testing.T) {
 	} {
 		t.Run(c.zone, func(t *testing.T) {
 			f := taskFixture(t)
-			inZone(t, c.zone)
+			if !inZone(t, c.zone) {
+				return
+			}
 			tt := tasksSized(t, newApp(t, f), 1440, 900, false)
 			mustText(t, tt, "Waits until "+c.date+": the API freeze")
 			mustNotText(t, tt, "Waits until "+c.not)

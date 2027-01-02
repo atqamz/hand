@@ -39,7 +39,6 @@ func inked(t *testing.T, tt *ui.Tester, label string) {
 func kindScene(t *testing.T, base, path string, mk func(t *testing.T) *fixture,
 	drive func(t *testing.T, app *desktop.App, tt *ui.Tester, dark bool)) {
 	t.Helper()
-	pinZone(t)
 	for _, dark := range []bool{false, true} {
 		name := base + "-1100x760-light"
 		if dark {

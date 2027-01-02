@@ -8,16 +8,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func pinZone(t *testing.T) {
-	t.Helper()
-	old := time.Local
-	time.Local = time.UTC
-	t.Cleanup(func() { time.Local = old })
-}
-
 func docScene(t *testing.T, base, path string, drive func(t *testing.T, f *fixture, tt *ui.Tester)) {
 	t.Helper()
-	pinZone(t)
 	for _, dark := range []bool{false, true} {
 		name := base + "-1100x760-light"
 		if dark {
