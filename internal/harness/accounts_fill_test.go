@@ -236,6 +236,16 @@ func TestFillByHarnessAndState(t *testing.T) {
 			if !slices.Equal(made, tc.made) {
 				t.Errorf("made = %q, want %q", made, tc.made)
 			}
+			if tc.harness != "codex" || made == nil {
+				return
+			}
+			if err := os.Remove(filepath.Join(a.Folder, "AGENTS.override.md")); err != nil {
+				t.Fatal(err)
+			}
+			again, err := PlanFill(env, a)
+			if err != nil || !slices.ContainsFunc(again.Files, func(r FillFile) bool { return r.File == "AGENTS.override.md" && r.State == FillNew }) {
+				t.Errorf("a second fill beside the link to your own AGENTS.md = %+v, %v", again.Files, err)
+			}
 		})
 	}
 }

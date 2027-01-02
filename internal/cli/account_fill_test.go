@@ -14,9 +14,9 @@ func TestAccountFillShowsThePlanAndWritesOnlyOnYes(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.ok("init")
-	home, folder := t.TempDir(), t.TempDir()
+	home, folder, side := t.TempDir(), t.TempDir(), t.TempDir()
 	h.vars["HOME"] = home
-	writeAccounts(t, h, map[string]map[string]string{"claude": {"work": folder, "side": t.TempDir(), "gone": filepath.Join(folder, "gone")}})
+	writeAccounts(t, h, map[string]map[string]string{"claude": {"work": folder, "side": side, "gone": filepath.Join(folder, "gone")}})
 	write := func(path, text string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -69,6 +69,20 @@ func TestAccountFillShowsThePlanAndWritesOnlyOnYes(t *testing.T) {
 	has(t, "again", h.ok("account", "fill", "claude", "work", "--yes"), "status: nothing to add", "kept")
 	has(t, "account after", h.ok("account"), "claude,work,"+toon.Value(folder)+`,"",`)
 	lacks(t, "default after", h.ok("account", "default", "claude", "work"), "lacks")
+
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		write(filepath.Join(home, ".claude", "skills", "s", "SKILL.md"), "mine")
+		closed := filepath.Join(side, "skills")
+		if err := os.Mkdir(closed, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(closed, 0o700) })
+		stdout, stderr, code := h.run("account", "fill", "claude", "side", "--yes")
+		has(t, "closed skills folder", stdout+stderr, "status: partly filled", "the rest is done", "restart a running session of claude (side)")
+		if code == 0 {
+			t.Errorf("a fill that made only a part ended with 0")
+		}
+	}
 
 	h.vars["HOME"] = t.TempDir()
 	has(t, "nothing of your own", h.ok("account", "fill", "claude", "work"), "status: nothing to take")

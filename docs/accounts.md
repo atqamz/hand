@@ -13,7 +13,7 @@ An account is a name for one folder in which you signed in to Claude or Codex, s
 
 Start Claude in full, not with `claude auth login`, so that its first-run questions are answered before a worker meets them. A new folder also asks to accept the bypass permissions warning, which a supervisor meets among its first questions. PowerShell keeps the variable, so close that window afterwards.
 
-A sign-in through the window runs Claude in full until Claude Code has noted its first questions answered, as `hasCompletedOnboarding` in the folder's `.claude.json` (in `.config.json` instead when the folder has one that is not empty), also when you are already signed in, and shows signed in only then. A supervisor or worker that meets one of those questions all the same is `blocked`: answer it in the window or with `hand attach`. A worker's watcher does not yet record the theme picker, so no `attempt.blocked` follows a worker that stops there.
+A sign-in through the window runs Claude in full until Claude Code has noted its first questions answered, as `hasCompletedOnboarding` in the folder's `.claude.json` (in `.config.json` instead when the folder has one that is not empty), also when you are already signed in, and shows signed in only then. A supervisor or worker that meets one of those questions all the same is `blocked`: answer it in the window or with `hand attach`. A worker's watcher does not yet recognise the theme picker, so a new attempt that stops there is reported only after five minutes, as `attempt.blocked` with `the first turn never started`.
 
 A Claude Console sign-in without an API key cannot be an account for now.
 
