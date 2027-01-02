@@ -30,7 +30,7 @@ func DocFigure(c *ui.Context, k Colors, key string, img *ui.Bitmap, w, h float32
 	return clicked
 }
 
-func Picture(c *ui.Context, k Colors, key string, img ui.ImageSource, caption string, pair bool) (clicked bool) {
+func Picture(c *ui.Context, k Colors, key string, img ui.ImageSource, caption string, pair, follow bool) (clicked bool) {
 	iw, ih := ui.ImageSize(img)
 	if iw <= 0 || ih <= 0 {
 		return false
@@ -39,11 +39,14 @@ func Picture(c *ui.Context, k Colors, key string, img ui.ImageSource, caption st
 	if pair {
 		w, h = PairWidth, PairHeight
 	}
+	if follow {
+		w = iw + 2
+	}
 	scale := min(1, (w-2)/iw, (h-2)/ih)
 	ui.Column(c).Gap(Space4).MinWidth(0).Children(func() {
-		el := ui.ButtonBase(c.Key(key)).AlignSelf(ui.Start).Radius(RadiusMD).Border(1, k.Line).Background(k.Card).Clip().
+		el := ui.ButtonBase(c.Key(key)).AlignSelf(ui.Start).MaxWidthPercent(100).Radius(RadiusMD).Border(1, k.Line).Background(k.Card).Clip().
 			Cursor(ui.CursorPointer).Label("Picture " + caption)
-		el.Children(func() { ui.Image(c, img).Size(iw*scale, ih*scale) })
+		el.Children(func() { ui.Image(c, img).Width(iw * scale).MaxWidthPercent(100).AspectRatio(iw / ih) })
 		clicked = el.Clicked()
 		if caption != "" {
 			ui.Text(c, caption).FontSize(Meta.Size).TextColor(k.Muted).MaxWidth(iw*scale + 2)

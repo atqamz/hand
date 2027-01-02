@@ -10,19 +10,14 @@ import (
 )
 
 const (
-	composerMax  = 760
+	chatSide     = kit.Space16
 	draftNoteTop = -9
 	draftNoteX   = 14
 )
 
-func composerMargin(pane float32) float32 {
-	return max(float32(kit.Space16), (pane-composerMax)/2)
-}
-
 func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane, taken float32) {
-	m := composerMargin(pane)
-	box := ui.Column(c).Key("composer").Label("Composer").MaxWidth(composerMax).
-		Margin(0, m, kit.Space16).Padding(kit.Space4, kit.Space4, kit.Space8).
+	box := ui.Column(c).Key("composer").Label("Composer").
+		Margin(0, chatSide, kit.Space16).Padding(kit.Space4, kit.Space4, kit.Space8).
 		Radius(kit.RadiusLG).Background(k.BG).Border(1, k.LineStrong)
 	down := a.unsupervised()
 	if down {
@@ -56,7 +51,7 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane, taken float
 					a.Send()
 					return true
 				})
-			if basis := a.composerBasis(c, message); basis > 0 {
+			if basis := a.composerBasis(c, message, pane); basis > 0 {
 				message.Basis(basis)
 			}
 			ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Padding(0, kit.Space6, kit.Space4, 0).Children(func() {
@@ -119,11 +114,11 @@ func (a *App) keepComposerFocus(message ui.Element) {
 	}
 }
 
-func (a *App) composerBasis(c *ui.Context, message ui.Element) float32 {
+func (a *App) composerBasis(c *ui.Context, message ui.Element, pane float32) float32 {
 	a.composerTall = message.Composing() && (a.composerTall || message.Bounds().H > kit.Tap)
 	switch {
 	case a.composerTall || strings.ContainsAny(a.Draft, "\n\r\u2028\u2029"):
-		return composerMax
+		return pane
 	case a.Draft == "":
 		return 0
 	}

@@ -25,7 +25,7 @@ func (a *App) pictureRow(c *ui.Context, ps []markdown.Picture) {
 	k := kit.ColorsFor(c.Theme().Dark)
 	ui.Row(c).Wrap().Gap(kit.Space8).AlignItems(ui.Start).Margin(kit.Space4, 0, kit.Space8, 0).Children(func() {
 		for _, p := range ps {
-			a.picture(c, k, p.Caption, p.Path, len(ps) == 2)
+			a.picture(c, k, p.Caption, p.Path, len(ps) == 2, a.balloonW > 0)
 		}
 	})
 }
@@ -35,16 +35,16 @@ func (a *App) optionPicture(c *ui.Context, o Option) func() {
 		return nil
 	}
 	return func() {
-		a.picture(c, kit.ColorsFor(c.Theme().Dark), o.Picture.Caption, o.Picture.Path, false)
+		a.picture(c, kit.ColorsFor(c.Theme().Dark), o.Picture.Caption, o.Picture.Path, false, false)
 	}
 }
 
-func (a *App) picture(c *ui.Context, k kit.Colors, caption, rel string, pair bool) {
+func (a *App) picture(c *ui.Context, k kit.Colors, caption, rel string, pair, follow bool) {
 	a.picSeq++
 	key := fmt.Sprintf("picture:%d", a.picSeq)
 	caption = shownText(caption)
 	st := a.shotFor(pictureKey + rel)
-	if st.bmp != nil && kit.Picture(c, k, key, st.bmp, caption, pair) {
+	if st.bmp != nil && kit.Picture(c, k, key, st.bmp, caption, pair, follow) {
 		a.OpenDoc(rel)
 		return
 	}

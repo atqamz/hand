@@ -267,12 +267,9 @@ func TestScenesAZoomedWindowKeepsTheBoardsLayout(t *testing.T) {
 					t.Fatalf("the chat pane is %v in a %d px window", head, width)
 				}
 				message := composerRect(t, tt)
-				left, right := (message.X-head.X)/drawn, (width-message.X-message.W)/drawn
-				if left < 16-0.01 || right < 16-0.01 {
-					t.Fatalf("the composer has %v and %v logical px beside it, want at least 16", left, right)
-				}
-				if message.W/drawn > 760+pxRound {
-					t.Fatalf("the composer is %v logical px wide, more than the Board's 760", message.W/drawn)
+				left, right := (message.X-head.X)/drawn, (head.X+head.W-message.X-message.W)/drawn
+				if math.Abs(float64(left)-16) > 1 || math.Abs(float64(right)-16) > 1 {
+					t.Fatalf("the composer has %v and %v logical px beside it, want 16", left, right)
 				}
 				for _, s := range []string{"Waiting on you", "Tasks", "Supervisor", "Send", "More", "Composer", "Workers"} {
 					r, ok := tt.Find(s)

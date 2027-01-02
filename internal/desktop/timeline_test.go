@@ -170,7 +170,7 @@ func TestEachVoiceKeepsItsOwnSide(t *testing.T) {
 func TestTheTimeEndsTheLastLineOfABalloon(t *testing.T) {
 	var full string
 	ui.NewTester(func(c *ui.Context) {
-		for w := float32(0); w < 452; w, _ = c.MeasureText(1e6, ui.Span{Text: full, Size: kit.Chat.Size, Font: kit.Sans}) {
+		for w := float32(0); w < 1440-sideColumns-2*kit.Space16-96; w, _ = c.MeasureText(1e6, ui.Span{Text: full, Size: kit.Chat.Size, Font: kit.Sans}) {
 			full += "m"
 		}
 	}, 10, 10)
@@ -216,18 +216,33 @@ func TestTheTimeEndsTheLastLineOfABalloon(t *testing.T) {
 	}
 }
 
-func TestBalloonsAreHeldToTheirWidth(t *testing.T) {
-	app, _ := talk(t)
-	long := strings.Repeat("measure ", 60)
-	app.Timeline = desktop.Timeline{Entries: []desktop.Entry{
-		{Role: "supervisor", Ref: "s1", No: 2, At: "2026-10-31T12:02:00Z", Text: long},
-		{Role: "operator", No: 1, At: "2026-10-31T12:00:00Z", Text: long},
-	}}
-	tt := sized(t, app, 2400, 900, false)
-	for _, label := range []string{"Message from s1", "Message from you"} {
-		if r, ok := tt.Find(label); !ok || r.W > kit.BalloonMost+1 || r.W < kit.BalloonMost-40 {
-			t.Errorf("%q is %.0f wide, want %d", label, r.W, kit.BalloonMost)
-		}
+func TestALongBalloonFillsTheColumnAndAShortOneHugsItsWords(t *testing.T) {
+	long := strings.Repeat("measure ", 200)
+	for _, tc := range []struct {
+		name, text string
+		fills      bool
+	}{{"long", long, true}, {"short", "ok", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, _ := talk(t)
+			app.Timeline = desktop.Timeline{Entries: []desktop.Entry{
+				{Role: "supervisor", Ref: "s1", No: 2, At: "2026-10-31T12:02:00Z", Text: tc.text},
+				{Role: "operator", No: 1, At: "2026-10-31T12:00:00Z", Text: tc.text},
+			}}
+			tt := sized(t, app, 1920, 900, false)
+			column := float32(1920 - sideColumns - 2*kit.Space16)
+			for _, label := range []string{"Message from s1", "Message from you"} {
+				r, ok := tt.Find(label)
+				if !ok {
+					t.Fatalf("no %q", label)
+				}
+				if tc.fills && (r.W > column-24 || r.W < column-64) {
+					t.Errorf("%q is %.0f wide in a %.0f column, want all of it but a small indent", label, r.W, column)
+				}
+				if !tc.fills && r.W > 250 {
+					t.Errorf("%q is %.0f wide, want it to hug its words", label, r.W)
+				}
+			}
+		})
 	}
 }
 
@@ -258,18 +273,30 @@ func TestMessageTextIs16OnA22Line(t *testing.T) {
 	}
 }
 
-func TestTheConversationSitsInTheBoardsColumn(t *testing.T) {
+func TestTheConversationFillsItsPane(t *testing.T) {
 	app, _ := talk(t)
 	app.Chat = 900
-	tt := sized(t, app, 1800, 900, false)
-	composer, _ := tt.Find("Composer")
-	sup, _ := tt.Find("Message from s1")
-	you, _ := tt.Find("Message from you")
-	if composer.W < 759 || composer.W > 761 {
-		t.Errorf("the composer is %.0f wide, want the Board's 760 column", composer.W)
-	}
-	if sup.X < composer.X-1 || you.X+you.W > composer.X+composer.W+1 {
-		t.Errorf("the balloons run %.1f to %.1f, the column %.1f to %.1f", sup.X, you.X+you.W, composer.X, composer.X+composer.W)
+	tt := sized(t, app, 1800, 1400, false)
+	for _, page := range []bool{false, true} {
+		width := float32(1800 - sideColumns)
+		if page {
+			app.OpenRef("t3")
+			tt.Frame()
+			tt.Frame()
+			width = app.Chat
+		}
+		composer, _ := tt.Find("Composer")
+		sup, _ := tt.Find("Message from s1")
+		you, _ := tt.Find("Message from you")
+		if d := composer.W - (width - 2*kit.Space16); d < -1 || d > 1 {
+			t.Errorf("page %v: the composer is %.0f wide in a %.0f pane, want %d beside it", page, composer.W, width, kit.Space16)
+		}
+		if d := sup.X - composer.X; d < -1 || d > 1 {
+			t.Errorf("page %v: the supervisor's balloon starts at %.1f, the column at %.1f", page, sup.X, composer.X)
+		}
+		if d := you.X + you.W - composer.X - composer.W; d < -1 || d > 1 {
+			t.Errorf("page %v: the operator's balloon ends at %.1f, the column at %.1f", page, you.X+you.W, composer.X+composer.W)
+		}
 	}
 }
 

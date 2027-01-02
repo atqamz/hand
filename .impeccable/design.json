@@ -1483,7 +1483,7 @@
       {
         "name": "below-board",
         "value": "(max-width:899px)",
-        "purpose": "Three tabs (Needs, Tasks, Chat), one panel at a time, panels held to 880px and 760px columns; the menu button opens the rail as a sheet; no resizing."
+        "purpose": "Three tabs (Needs, Tasks, Chat), one panel at a time, Needs and Tasks held to 880px columns; the menu button opens the rail as a sheet; no resizing."
       },
       {
         "name": "narrow",
@@ -1564,7 +1564,7 @@
       },
       {
         "name": "chat-column",
-        "value": "760px",
+        "value": "calc(100% - 32px)",
         "purpose": "The timeline and the composer inside the supervisor pane."
       },
       {

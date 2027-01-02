@@ -867,3 +867,34 @@ func TestTheKeyboardFocusLeavingTheViewShowsWhatItReaches(t *testing.T) {
 		t.Fatal("Shift Tab never moved the chat")
 	})
 }
+
+func TestResizingKeepsTheReadersPlaceInALongReply(t *testing.T) {
+	paras := make([]string, 60)
+	for i := range paras {
+		paras[i] = strings.TrimSpace(fmt.Sprintf("p%02d %s", i, strings.Repeat("the redirect drops the cookie on the way back ", 4)))
+	}
+	long := desktop.Entry{Key: "long", Role: "supervisor", Ref: "s1", At: "2026-10-31T12:00:00Z", Text: strings.Join(paras, "\n\n")}
+	_, tt := conversation(t, append([]desktop.Entry{long}, handTalk(40)...), false)
+	for range 6 {
+		scrollChat(t, tt, -400)
+	}
+	reading := ""
+	for _, p := range paras {
+		if r, ok := seen(t, tt, p); ok && r.Y >= viewport(t, tt).Y {
+			reading = p
+			break
+		}
+	}
+	if reading == "" {
+		t.Fatal("no paragraph in view")
+	}
+	for _, width := range []int{1920, 900, 1440, 1100} {
+		tt.SetSize(width, 760)
+		for range 4 {
+			tt.Frame()
+		}
+		if _, ok := seen(t, tt, reading); !ok {
+			t.Errorf("%d wide: %.3s, which was being read, left the view", width, reading)
+		}
+	}
+}

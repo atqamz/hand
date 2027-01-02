@@ -46,8 +46,8 @@ func TestScenesTheComposerAtRest(t *testing.T) {
 			mustText(t, tt, "Message the supervisor", "Send", "Ctrl Enter")
 			mustNotText(t, tt, "Clear")
 			box := composerBox(t, tt)
-			if box.W > 760+pxRound || !samePx(box.H, 58) {
-				t.Errorf("the empty box is %.0f by %.0f, want at most 760 by 58", box.W, box.H)
+			if box.W > 1100-sideColumns-2*kit.Space16+pxRound || !samePx(box.H, 58) {
+				t.Errorf("the empty box is %.0f by %.0f, want the pane less its margins by 58", box.W, box.H)
 			}
 			if bottom := box.Y + box.H; bottom > 760 || 760-bottom > 20 {
 				t.Errorf("the box ends at %.0f in a 760 px window", bottom)
@@ -814,7 +814,7 @@ func TestTheTextBoxGrowsToFortyPercentThenScrolls(t *testing.T) {
 	}
 }
 
-func TestTheComposerHoldsTheBoardsWidth(t *testing.T) {
+func TestTheComposerFillsItsPane(t *testing.T) {
 	for _, width := range []int{800, 900, 1100, 1440, 2400} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			app := newApp(t, goldenFixture(t))
@@ -823,9 +823,6 @@ func TestTheComposerHoldsTheBoardsWidth(t *testing.T) {
 			chatTab(t, tt, width)
 			drawn := drawnZoom(1, width)
 			box := composerBox(t, tt)
-			if box.W/drawn > 760.5 {
-				t.Errorf("%d wide: the box is %.0f logical, want at most 760", width, box.W/drawn)
-			}
 			if bottom := (760 - (box.Y + box.H)) / drawn; box.Y+box.H > 760 || bottom < 15 {
 				t.Errorf("%d wide: the box ends %.0f logical px above the bottom, want 16", width, bottom)
 			}
@@ -834,11 +831,8 @@ func TestTheComposerHoldsTheBoardsWidth(t *testing.T) {
 				t.Fatal("no pane head")
 			}
 			left, right := (box.X-head.X)/drawn, (head.X+head.W-(box.X+box.W))/drawn
-			if left < 15 {
-				t.Errorf("%d wide: the box starts %.0f logical px into the pane, want 16", width, left)
-			}
-			if diff := right - left; diff > 1 || diff < -1 {
-				t.Errorf("%d wide: the box has %.0f logical px on its left and %.0f on its right, want it centred", width, left, right)
+			if left < 15 || left > 17 || right < 15 || right > 17 {
+				t.Errorf("%d wide: the box has %.0f logical px on its left and %.0f on its right, want 16 on each", width, left, right)
 			}
 		})
 	}
