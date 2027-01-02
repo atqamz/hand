@@ -88,6 +88,9 @@ func (a *App) runLogins(key string, ch LoginChange) {
 			case loginAdd:
 				a.focusLogin(loginAddButton)
 				a.li.adding, a.li.name, a.li.machine = false, "", ""
+				if a.li.fills && ch.Machine != "" {
+					a.li.notice = "To give it what your own folder there has, run `hand account fill " + ch.Harness + " " + shownText(ch.Account) + "` on " + shownText(ch.Machine) + "."
+				}
 			case loginRemove:
 				a.li.removing = ""
 				a.focusLogin(loginAddButton)
@@ -107,7 +110,15 @@ func (a *App) runLogins(key string, ch LoginChange) {
 				a.loadLogins()
 			}
 			a.loadAccounts()
-			if ch.Verb == loginAdd && a.signsIn(ch.Machine) {
+			switch {
+			case ch.Verb != loginAdd:
+			case a.li.fills && ch.Machine == "":
+				o := &fillOffer{key: Login{Harness: ch.Harness, Name: ch.Account}.key(), harness: ch.Harness, account: ch.Account}
+				if a.signsIn("") {
+					o.next = fillThenSignIn
+				}
+				a.openFill(o)
+			case a.signsIn(ch.Machine):
 				a.startSignIn(ch.Harness, ch.Account, ch.Machine)
 			}
 		}
@@ -281,8 +292,13 @@ func (a *App) newWorkRow(c *ui.Context, k kit.Colors, p palette, project string)
 			}
 		})
 		for _, h := range []string{"claude", "codex"} {
-			if why := a.li.failed[workKey(project, h)]; why != "" {
+			key := workKey(project, h)
+			if why := a.li.failed[key]; why != "" {
 				ui.Text(c, why).FontSize(kit.Meta.Size).TextColor(p.fail)
+			}
+			if o := a.li.offer; o != nil && o.key == key {
+				ui.Text(c, o.who()+" "+lacking(a.lacks(o.harness, o.account))+".").FontSize(kit.Meta.Size).TextColor(p.wait)
+				a.fillPanel(c, k, p, o)
 			}
 		}
 	})
@@ -295,14 +311,31 @@ func (a *App) newWorkChoice(c *ui.Context, k kit.Colors, project, harness, who s
 	pick := a.li.picks[key]
 	if pick == nil {
 		pick = new(chosen)
+		if o := a.li.offer; o != nil && o.key == key {
+			pick = new(o.account)
+		}
 		a.li.picks = withEntry(a.li.picks, key, pick)
 	}
 	options := a.loginOptions(project, harness, chosen)
 	picked := options[max(0, slices.IndexFunc(options, func(o kit.Option) bool { return o.Value == *pick }))].Label
-	sel := kit.SelectLabel(c, k, harnessName(harness), pick, options).Width(190).Shrink(0).Disabled(a.loginRun().key != "").
+	filling := a.li.offer != nil && a.li.offer.busy
+	sel := kit.SelectLabel(c, k, harnessName(harness), pick, options).Width(190).Shrink(0).Disabled(a.loginRun().key != "" || filling).
 		Label(harnessName(harness) + " account of " + who + ": " + picked)
 	a.loginFocus(sel, key)
-	if *pick != chosen && a.loginRun().key == "" {
+	o := a.li.offer
+	offered := o != nil && o.key == key
+	switch {
+	case *pick == chosen:
+		if offered && !o.busy {
+			a.li.offer = nil
+		}
+	case a.loginRun().key != "" || offered && o.account == *pick:
+	case len(a.lacks(harness, *pick)) > 0:
+		a.openFill(&fillOffer{key: key, harness: harness, account: *pick, project: project, next: fillThenUse})
+	default:
+		if offered {
+			a.li.offer = nil
+		}
 		a.runLogins(key, LoginChange{Verb: loginDefault, Harness: harness, Account: *pick, Project: project})
 	}
 }

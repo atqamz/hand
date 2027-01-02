@@ -47,6 +47,7 @@ func (f *fixture) Fill(ctx context.Context, id, harness, account string, apply b
 const (
 	reviewStudio  = "Review what claude (studio) lacks"
 	fillOfStudio  = "Fill claude (studio) from your own folder"
+	fleetClaude   = "Claude account of Fleet golden: default"
 	longCommand   = "/made/up/hooks/check-the-command-before-it-runs.sh --with-a-long-option=and-a-value-that-does-not-fit-in-a-narrow-window --log /made/up/logs/hooks.log"
 	maskedHook    = "NOTIFY_KEY=*** /made/up/hooks/notify.sh\x1b[31m"
 	madeUpLacking = "Lacks instructions, hooks of your own folder."
@@ -86,6 +87,38 @@ func wantFills(t *testing.T, f *fixture, want ...string) {
 	}
 }
 
+func wantSignIns(t *testing.T, f *fixture, accounts ...string) {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var got []string
+	for _, s := range f.si.log {
+		if s.Verb == "" {
+			got = append(got, s.Account)
+		}
+	}
+	if !slices.Equal(got, accounts) {
+		t.Errorf("signed in %q, want %q", got, accounts)
+	}
+}
+
+func addWork(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	step(t, tt, "Add account")
+	typeIn(tt, "work")
+	step(t, tt, "Add and sign in")
+	tt.Frame()
+}
+
+func chooseStudio(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	step(t, tt, fleetClaude)
+	for _, key := range []ui.Key{ui.KeyHome, ui.KeyDown, ui.KeyDown, ui.KeyEnter} {
+		press(tt, key)
+	}
+	tt.Frame()
+}
+
 func TestTheFillShowsEveryEntryBeforeTheYes(t *testing.T) {
 	f := fillFixture(t)
 	_, tt := loginsPage(t, f)
@@ -105,6 +138,7 @@ func TestTheFillShowsEveryEntryBeforeTheYes(t *testing.T) {
 	mustNotText(t, tt, fillOfStudio)
 	mustFocus(t, tt, reviewStudio)
 	wantFills(t, f, "claude studio false")
+	wantSignIns(t, f)
 }
 
 func TestTheFillWritesOnlyAfterTheYes(t *testing.T) {
@@ -122,37 +156,90 @@ func TestTheFillWritesOnlyAfterTheYes(t *testing.T) {
 		Files:       []desktop.FillFile{{File: "skills/notes", From: "skills/notes", State: "kept", Why: "made up: skills is not a folder of its own"}},
 		Attribution: &desktop.FillRule{Rule: "made up: other trailer", State: "kept"},
 	}
+	work := desktop.LoginChange{Verb: "add", Harness: "claude", Account: "work"}
+	use := desktop.LoginChange{Verb: "default", Harness: "claude", Account: "studio"}
 	for _, c := range []struct {
-		name  string
-		given func(*fixture)
-		do    func(*testing.T, *ui.Tester)
-		fills []string
-		shows []string
-		gone  []string
+		name    string
+		given   func(*fixture)
+		do      func(*testing.T, *fixture, *ui.Tester)
+		fills   []string
+		changes []desktop.LoginChange
+		signIns []string
+		shows   []string
+		gone    []string
 	}{
-		{"fill by keyboard", nil, func(t *testing.T, tt *ui.Tester) {
+		{"review and fill by keyboard", nil, func(t *testing.T, _ *fixture, tt *ui.Tester) {
+			step(t, tt, reviewStudio)
+			tt.Frame()
 			tt.Key(ui.Shift, ui.KeyTab)
 			tt.Frame()
 			mustFocus(t, tt, "Fill")
 			press(tt, ui.KeyEnter)
-		}, []string{"claude studio false", "claude studio true"}, []string{"made up receipt"}, []string{fillOfStudio, madeUpLacking, reviewStudio}},
-		{"partly filled keeps the plan", func(f *fixture) { f.li.status = "partly filled" }, func(t *testing.T, tt *ui.Tester) { step(t, tt, "Fill") },
-			[]string{"claude studio false", "claude studio true"}, []string{fillOfStudio, "made up: rules could not be linked", "Fill", "Close"}, nil},
-		{"a fill that made nothing keeps the plan", func(f *fixture) { f.li.status = "not filled" }, func(t *testing.T, tt *ui.Tester) { step(t, tt, "Fill") },
-			[]string{"claude studio false", "claude studio true"}, []string{fillOfStudio, "made up: rules could not be linked", "Fill", "Close"}, nil},
-		{"a row says why", func(f *fixture) { f.li.plan = reasons }, func(*testing.T, *ui.Tester) {}, []string{"claude studio false"},
-			[]string{"CLAUDE.md, from your CLAUDE.md · new (made up: one line)", "AGENTS.override.md, from your AGENTS.override.md · left as it is: made up: the other file is read"}, nil},
-		{"a linked settings file shows what stays out", func(f *fixture) { f.li.plan = linked }, func(*testing.T, *ui.Tester) {}, []string{"claude studio false"},
-			[]string{"There is nothing to add.", "settings.json, from your settings.json · missing, not written (made up: it is a link)", "Read(~/made-up-secrets/**) · missing, not written"}, nil},
-		{"a skills folder that is a link says why", func(f *fixture) { f.li.plan = skipped }, func(*testing.T, *ui.Tester) {}, []string{"claude studio false"},
-			[]string{"There is nothing to add.", "skills/notes, from your skills/notes · left as it is: made up: skills is not a folder of its own", "made up: other trailer · left as it is: the account keeps its own"}, nil},
-		{"nothing to add", func(f *fixture) { f.li.plan = nothing }, func(*testing.T, *ui.Tester) {},
-			[]string{"claude studio false"}, []string{"There is nothing to add.", "Close"}, []string{"Files and links"}},
-		{"a refused read", func(f *fixture) { f.li.fillErr = madeUpRefusal }, func(t *testing.T, tt *ui.Tester) { step(t, tt, "Fill") },
-			[]string{"claude studio false"}, []string{"Hand could not read what is missing: " + madeUpRefusal.Error()}, []string{"Files and links"}},
+		}, []string{"claude studio false", "claude studio true"}, nil, nil, []string{"made up receipt"}, []string{fillOfStudio, madeUpLacking}},
+		{"add, fill and sign in", nil, func(t *testing.T, f *fixture, tt *ui.Tester) {
+			addWork(t, tt)
+			mustText(t, tt, "Fill claude (work) from your own folder")
+			mustFocus(t, tt, "Sign in without")
+			wantSignIns(t, f)
+			step(t, tt, "Fill and sign in")
+		}, []string{"claude work false", "claude work true"}, []desktop.LoginChange{work}, []string{"work"}, nil, nil},
+		{"add and sign in without", nil, func(t *testing.T, f *fixture, tt *ui.Tester) {
+			addWork(t, tt)
+			step(t, tt, "Sign in without")
+		}, []string{"claude work false"}, []desktop.LoginChange{work}, []string{"work"}, nil, nil},
+		{"add with nothing to add", func(f *fixture) { f.li.plan = nothing }, func(t *testing.T, _ *fixture, tt *ui.Tester) { addWork(t, tt) },
+			[]string{"claude work false"}, []desktop.LoginChange{work}, []string{"work"}, nil, nil},
+		{"add where the board cannot sign in", func(f *fixture) {
+			f.features = slices.DeleteFunc(f.features, func(s string) bool { return s == "account_sign_in" })
+		}, func(t *testing.T, f *fixture, tt *ui.Tester) {
+			step(t, tt, "Add account")
+			typeIn(tt, "work")
+			step(t, tt, "Add")
+			tt.Frame()
+			mustText(t, tt, "Fill claude (work) from your own folder")
+			step(t, tt, "Close")
+		}, []string{"claude work false"}, []desktop.LoginChange{work}, nil, nil, []string{"Fill claude (work) from your own folder"}},
+		{"new work, fill and use", nil, func(t *testing.T, f *fixture, tt *ui.Tester) {
+			chooseStudio(t, tt)
+			mustText(t, tt, "claude (studio) lacks instructions, hooks of your own folder.")
+			wantLoginChanges(t, f)
+			step(t, tt, "Fill and use")
+		}, []string{"claude studio false", "claude studio true"}, []desktop.LoginChange{use}, nil, []string{"Claude account of Fleet golden: studio"}, []string{fillOfStudio}},
+		{"new work, use as it is", nil, func(t *testing.T, f *fixture, tt *ui.Tester) {
+			chooseStudio(t, tt)
+			step(t, tt, "Use as it is")
+		}, []string{"claude studio false"}, []desktop.LoginChange{use}, nil, []string{"Claude account of Fleet golden: studio", madeUpLacking}, []string{fillOfStudio}},
+		{"new work, cancel", nil, func(t *testing.T, f *fixture, tt *ui.Tester) {
+			chooseStudio(t, tt)
+			step(t, tt, "Cancel")
+			tt.Frame()
+		}, []string{"claude studio false"}, nil, nil, []string{fleetClaude, madeUpLacking}, []string{fillOfStudio}},
+		{"partly filled keeps the offer", func(f *fixture) { f.li.status = "partly filled" }, func(t *testing.T, f *fixture, tt *ui.Tester) {
+			chooseStudio(t, tt)
+			step(t, tt, "Fill and use")
+		}, []string{"claude studio false", "claude studio true"}, nil, nil, []string{fillOfStudio, "made up: rules could not be linked", "Use as it is"}, nil},
+		{"a fill that made nothing keeps the offer", func(f *fixture) { f.li.status = "not filled" }, func(t *testing.T, f *fixture, tt *ui.Tester) {
+			chooseStudio(t, tt)
+			step(t, tt, "Fill and use")
+		}, []string{"claude studio false", "claude studio true"}, nil, nil, []string{fillOfStudio, "made up: rules could not be linked", "Use as it is"}, nil},
+		{"a row says why", func(f *fixture) { f.li.plan = reasons }, func(t *testing.T, _ *fixture, tt *ui.Tester) { step(t, tt, reviewStudio) },
+			[]string{"claude studio false"}, nil, nil, []string{"CLAUDE.md, from your CLAUDE.md · new (made up: one line)", "AGENTS.override.md, from your AGENTS.override.md · left as it is: made up: the other file is read"}, nil},
+		{"a linked settings file shows what stays out", func(f *fixture) { f.li.plan = linked }, func(t *testing.T, _ *fixture, tt *ui.Tester) { step(t, tt, reviewStudio) },
+			[]string{"claude studio false"}, nil, nil, []string{"There is nothing to add.", "settings.json, from your settings.json · missing, not written (made up: it is a link)", "Read(~/made-up-secrets/**) · missing, not written"}, nil},
+		{"a skills folder that is a link says why", func(f *fixture) { f.li.plan = skipped }, func(t *testing.T, _ *fixture, tt *ui.Tester) { step(t, tt, reviewStudio) },
+			[]string{"claude studio false"}, nil, nil, []string{"There is nothing to add.", "skills/notes, from your skills/notes · left as it is: made up: skills is not a folder of its own", "made up: other trailer · left as it is: the account keeps its own"}, nil},
+		{"a refused read", func(f *fixture) { f.li.fillErr = madeUpRefusal }, func(t *testing.T, f *fixture, tt *ui.Tester) {
+			addWork(t, tt)
+			mustText(t, tt, "Hand could not read what is missing: "+madeUpRefusal.Error())
+			step(t, tt, "Fill and sign in")
+			wantSignIns(t, f)
+			step(t, tt, "Sign in without")
+		}, []string{"claude work false"}, []desktop.LoginChange{work}, []string{"work"}, nil, nil},
+		{"review with nothing to add", func(f *fixture) { f.li.plan = nothing }, func(t *testing.T, _ *fixture, tt *ui.Tester) { step(t, tt, reviewStudio) },
+			[]string{"claude studio false"}, nil, nil, []string{"There is nothing to add.", "Close"}, []string{"Files and links"}},
 		{"an older board", func(f *fixture) {
 			f.features = slices.DeleteFunc(f.features, func(s string) bool { return s == "account_fill" })
-		}, nil, nil, []string{listOfLogins}, []string{madeUpLacking, reviewStudio}},
+		}, func(*testing.T, *fixture, *ui.Tester) {}, nil, nil, nil, []string{listOfLogins}, []string{madeUpLacking, reviewStudio}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := fillFixture(t)
@@ -160,14 +247,12 @@ func TestTheFillWritesOnlyAfterTheYes(t *testing.T) {
 				c.given(f)
 			}
 			_, tt := loginsPage(t, f)
-			if c.do != nil {
-				step(t, tt, reviewStudio)
-				tt.Frame()
-				c.do(t, tt)
-				tt.Frame()
-				tt.Frame()
-			}
+			c.do(t, f, tt)
+			tt.Frame()
+			tt.Frame()
 			wantFills(t, f, c.fills...)
+			wantLoginChanges(t, f, c.changes...)
+			wantSignIns(t, f, c.signIns...)
 			mustText(t, tt, c.shows...)
 			for _, s := range c.gone {
 				mustNotText(t, tt, s)
@@ -227,6 +312,56 @@ func TestALongFillPlanBuildsOnlyTheRowsInView(t *testing.T) {
 	}
 }
 
+func TestAnOfferStaysThroughAPollAndOnlyOneIsOpen(t *testing.T) {
+	f := fillFixture(t)
+	app, tt := loginsPage(t, f)
+	chooseStudio(t, tt)
+	pollLogins(app)()
+	tt.Frame()
+	tt.Frame()
+	mustText(t, tt, fillOfStudio, "Claude account of Fleet golden: studio")
+	step(t, tt, "Claude account of Project garden: studio")
+	press(tt, ui.KeyEscape)
+	tt.Frame()
+	f.mu.Lock()
+	f.li.data = madeUpCopy(f.li.data)
+	f.li.data.Accounts[1].Lacks = []string{"skills"}
+	f.mu.Unlock()
+	pollLogins(app)()
+	tt.Frame()
+	step(t, tt, "Review what claude (side) lacks")
+	tt.Frame()
+	tt.Frame()
+	mustText(t, tt, "Fill claude (side) from your own folder", fleetClaude)
+	mustNotText(t, tt, fillOfStudio)
+	wantFills(t, f, "claude studio false", "claude side false")
+	wantLoginChanges(t, f)
+}
+
+func TestTheSpareAndASecondMachineSayWhatAnAccountLacks(t *testing.T) {
+	f := fillFixture(t)
+	f.li.data.Accounts[1].Lacks = []string{"rules", "skills"}
+	_, tt := loginsPage(t, f)
+	step(t, tt, "Spare account of this fleet: Off")
+	press(tt, ui.KeyDown)
+	press(tt, ui.KeyDown)
+	press(tt, ui.KeyEnter)
+	tt.Frame()
+	mustText(t, tt, "While claude (studio) is held at its share, the text of this fleet's work then also goes to the subscription of claude (side). claude (side) lacks rules, skills of your own folder; Review on its row shows what Hand would take.")
+
+	f = atticFixture(t)
+	f.features = append(f.features, "account_fill")
+	_, tt = loginsPage(t, f)
+	step(t, tt, "Add account")
+	typeIn(tt, "desk")
+	pickAttic(t, tt)
+	step(t, tt, "Add and sign in")
+	step(t, tt, "Cancel sign-in")
+	tt.Frame()
+	mustText(t, tt, "To give it what your own folder there has, run `hand account fill claude desk` on attic.")
+	wantFills(t, f)
+}
+
 func TestTheClientSendsAFillAndAPairedOneNeverDoes(t *testing.T) {
 	var sent []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -269,6 +404,8 @@ func TestScenesFill(t *testing.T) {
 			open          func(*testing.T, *ui.Tester)
 		}{
 			{"255-accounts-fill-review-1100x760-", windowWidth, windowHeight, func(t *testing.T, tt *ui.Tester) { step(t, tt, reviewStudio) }},
+			{"257-accounts-fill-add-720x700-", 720, 700, addWork},
+			{"258-accounts-fill-work-960x1000-", 960, 1000, chooseStudio},
 			{"256-accounts-fill-long-720x700-", 720, 700, func(t *testing.T, tt *ui.Tester) { step(t, tt, "Review what claude ("+longLogin+") lacks") }},
 			{"259-accounts-fill-refused-1100x760-", windowWidth, windowHeight, func(t *testing.T, tt *ui.Tester) { step(t, tt, reviewStudio) }},
 			{"260-accounts-fill-partial-1100x760-", windowWidth, windowHeight, func(t *testing.T, tt *ui.Tester) { step(t, tt, reviewStudio, "Fill") }},
@@ -282,6 +419,12 @@ func TestScenesFill(t *testing.T) {
 		} {
 			t.Run(s.name+theme(dark), func(t *testing.T) {
 				f := fillFixture(t)
+				if s.name >= "257" {
+					f.li.data.Projects = []string{"garden"}
+				}
+				if strings.HasPrefix(s.name, "257") {
+					f.li.plan.Folder = "/made/up/accounts/claude-work"
+				}
 				if strings.HasPrefix(s.name, "256") {
 					f.li.data.Accounts[2].Name = longLogin
 					f.li.data.Accounts[2].Lacks = []string{"instructions", "rules", "skills", "deny", "hooks"}
