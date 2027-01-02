@@ -7,7 +7,7 @@ metadata:
 
 # Clean up old reports and shots
 
-`reports/` and `shots/` in this folder hold documents and screenshots that workers produced. Hand deletes nothing in them until the operator approves a scope. `hand gc` never lists `memory/`, `briefs/` or a worktree.
+`reports/` and `shots/` in this folder hold documents and screenshots that workers produced. Hand deletes nothing in them until the operator approves a scope. `hand gc` never lists `briefs/` or a worktree. Of `memory/` it lists only copies of old handoff notes in `memory/archive/handoffs/`, 30 days old or older.
 
 ## Rules
 
@@ -34,5 +34,5 @@ metadata:
 
    Then end your turn; the answer arrives as a wake (`decision.answered`). Do not poll.
 3. Run the same dry run again, because the answer can come days later. If the candidates, the totals or the `delivered` files differ from what the operator approved, go back to step 2.
-4. Delete only the approved scope, with the scopes after the flags: `hand gc --older-than 30d --yes reports/t12 shots/t12`. A scope is `reports`, `shots` or a path inside one. Without a scope `--yes` deletes every candidate.
+4. Delete only the approved scope, with the scopes after the flags: `hand gc --older-than 30d --yes reports/t12 shots/t12`. A scope is `reports`, `shots`, `memory/archive/handoffs` or a path inside one. Without a scope `--yes` deletes every candidate.
 5. Report `total_files`, `total_bytes`, each group in `deleted`, `kept_in_use` and any `failed` row.

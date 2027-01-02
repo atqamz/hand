@@ -86,6 +86,32 @@ func TestGCYesDeletesExactlyTheListedFiles(t *testing.T) {
 	}
 }
 
+func TestGCOffersOnlyOldHandoffCopiesOfMemory(t *testing.T) {
+	h := newHarness(t)
+	h.ok("init")
+	const old, young = "memory/archive/handoffs/handoff-20260101T000000Z.md", "memory/archive/handoffs/handoff-20260102T000000Z.md"
+	kept := []string{"memory/handoff.md", "memory/handoff-s1.md", "memory/archive/handoff-s2.md", "memory/archive/handoffs/notes.md"}
+	fleetFile(t, h, old, 10, 31*day)
+	fleetFile(t, h, young, 10, 10*day)
+	for _, rel := range kept {
+		fleetFile(t, h, rel, 10, 400*day)
+	}
+	if out := h.ok("gc", "--older-than", "1d"); !strings.Contains(out, "memory/archive/handoffs,1,10,") || !strings.Contains(out, "total_files: 1\n") {
+		t.Fatalf("gc 1d = %q", out)
+	}
+	if out := h.ok("gc", "--older-than", "60d"); !strings.Contains(out, "total_files: 0\n") {
+		t.Fatalf("gc 60d = %q", out)
+	}
+	if out := h.ok("gc", "--older-than", "1d", "--yes", "memory/archive/handoffs"); !strings.Contains(out, "total_files: 1\n") {
+		t.Fatalf("gc --yes = %q", out)
+	}
+	for _, rel := range append(kept, old, young) {
+		if got, want := homeHas(t, h, rel), rel != old; got != want {
+			t.Fatalf("%s exists = %v, want %v", rel, got, want)
+		}
+	}
+}
+
 func TestGCScopeLimitsTheDeletion(t *testing.T) {
 	h := newHarness(t)
 	h.ok("init")

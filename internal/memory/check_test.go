@@ -137,6 +137,9 @@ func TestAFleetWithoutMemoryHasNothingToShow(t *testing.T) {
 	if c, err := Leftovers(home); err != nil || c != (Clutter{}) {
 		t.Fatalf("leftovers = %+v, %v", c, err)
 	}
+	if err := ArchiveHandoff(home); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := os.Stat(filepath.Join(home, "memory")); !os.IsNotExist(err) {
 		t.Fatalf("a memory folder appeared: %v", err)
 	}
@@ -172,5 +175,55 @@ func TestLeftoversCountPicturesAndOldHandoffs(t *testing.T) {
 				t.Fatalf("leftovers = %+v, %v; want %+v", got, err, c.want)
 			}
 		})
+	}
+}
+
+func TestArchiveHandoffKeepsEveryOldNoteOnce(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	at := time.Date(2026, 11, 1, 10, 0, 5, 0, time.UTC)
+	note := func(body string, mod time.Time) {
+		t.Helper()
+		path := write(t, home, "memory/handoff.md", body)
+		if err := os.Chtimes(path, mod, mod); err != nil {
+			t.Fatal(err)
+		}
+		if err := ArchiveHandoff(home); err != nil {
+			t.Fatal(err)
+		}
+	}
+	note("", at)
+	note("first", at)
+	note("first", at)
+	note("second", at)
+	note("third", at.Add(20*time.Second))
+	got := map[string]string{}
+	dir := filepath.Join(home, filepath.FromSlash(HandoffArchive))
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got[e.Name()] = string(b)
+		info, err := e.Info()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.ModTime().Sub(at) > time.Minute {
+			t.Errorf("%s is dated %s, not as the note it copies", e.Name(), info.ModTime())
+		}
+	}
+	want := map[string]string{"handoff-20261101T100005Z.md": "first", "handoff-20261101T100005Z-2.md": "second", "handoff-20261101T100025Z.md": "third"}
+	if len(got) != len(want) {
+		t.Fatalf("archive = %v, want %v", got, want)
+	}
+	for name, body := range want {
+		if got[name] != body {
+			t.Fatalf("archive = %v, want %v", got, want)
+		}
 	}
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/luvus"
+	"github.com/atqamz/hand/internal/memory"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/transcript"
 	"github.com/atqamz/hand/internal/update"
@@ -36,7 +37,7 @@ type stillness struct {
 	since time.Time
 }
 
-func handoffPath(home string) string { return filepath.Join(home, "memory", "handoff.md") }
+func handoffPath(home string) string { return filepath.Join(home, "memory", memory.HandoffFile) }
 
 func rolloverHarness(name string) bool { return name == "claude" || name == "omp" }
 
@@ -175,6 +176,9 @@ func (w *watcher) rolled(ctx context.Context, c luvus.Client, sup state.Supervis
 		return fail(strings.TrimPrefix(r.staleGeneration(sup).Error(), "conflict: "))
 	}
 	tail, tailErr := w.tailOf(ctx, &transcript.Reader{Paths: r.transcriptPaths()}, sup)
+	if err := memory.ArchiveHandoff(r.home); err != nil {
+		w.say("supervisor rollover: the old handoff note was not copied: " + err.Error())
+	}
 	path := handoffPath(r.home)
 	before := readHandoff(path)
 	ask := fmt.Sprintf("%s Your context holds %s tokens, over the %s Hand keeps. Hand will end this session and start a fresh one. Write your handoff note to %s now: the tasks in flight and the next step for each, the decisions waiting on the operator, any other question, list or options you put to them that they have not answered, word for word, the timers that matter, and anything not in Hand's state. Record every open offer (something you said you could do that the operator has not answered) that `%[5]s task list --status inbox --limit 500` does not mark `offer`: `%[5]s task add --offer --goal-file PATH PROJECT TITLE` with its words in that file, word for word, never shortened. Write that file with your file tool, not the shell, and keep backticks and `$` out of the title. Name nothing twice: a recorded offer stays out of the note, and one you could not record goes in it word for word. Keep the rest short. Then answer `done` and start no other work.", rolloverHeader, tokens(used), tokens(limit), path, r.env.command())

@@ -560,7 +560,7 @@ func doctorMemory(c *checks, home string) {
 		problems = append(problems, fmt.Sprintf("memory/ holds %d picture(s), %s; pictures belong under reports/ or shots/", left.Pictures, retention.Size(left.PictureBytes)))
 	}
 	if left.Handoffs > 0 {
-		problems = append(problems, fmt.Sprintf("%d old handoff note(s) memory/handoff-*.md; move them into %s/", left.Handoffs, memory.HandoffArchive))
+		problems = append(problems, fmt.Sprintf("%d old handoff note(s) memory/handoff-*.md; move them into %s/, where `hand gc` offers those older than %d days", left.Handoffs, memory.HandoffArchive, retention.HandoffDays))
 	}
 	if len(problems) == 0 {
 		c.add("memory", "ok", "")

@@ -10,9 +10,16 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/atqamz/hand/internal/memory"
 )
 
 var Folders = []string{"reports", "shots"}
+
+const (
+	HandoffDays = 30
+	HandoffAge  = HandoffDays * 24 * time.Hour
+)
 
 type File struct {
 	Path string
@@ -77,6 +84,40 @@ func Scan(home string) ([]File, error) {
 	return out, nil
 }
 
+func Handoffs(home string) ([]File, error) {
+	dir := home
+	for _, part := range strings.Split(memory.HandoffArchive, "/") {
+		dir = filepath.Join(dir, part)
+		info, err := os.Lstat(dir)
+		if errors.Is(err, fs.ErrNotExist) || (err == nil && !info.IsDir()) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []File
+	for _, e := range entries {
+		name := e.Name()
+		if !e.Type().IsRegular() || !strings.HasPrefix(name, "handoff") || !strings.HasSuffix(name, ".md") {
+			continue
+		}
+		info, err := e.Info()
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, File{Path: memory.HandoffArchive + "/" + name, Size: info.Size(), Mod: info.ModTime()})
+	}
+	return out, nil
+}
+
 func Older(files []File, now time.Time, age time.Duration) []File {
 	return slices.DeleteFunc(slices.Clone(files), func(f File) bool { return now.Sub(f.Mod) < age })
 }
@@ -109,6 +150,9 @@ func Within(files []File, scopes []string) []File {
 }
 
 func GroupOf(p string) string {
+	if strings.HasPrefix(p, memory.HandoffArchive+"/") {
+		return memory.HandoffArchive
+	}
 	if parts := strings.SplitN(p, "/", 3); len(parts) == 3 {
 		return parts[0] + "/" + parts[1]
 	}

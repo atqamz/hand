@@ -1,8 +1,11 @@
 package memory
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -69,4 +72,49 @@ func Leftovers(home string) (Clutter, error) {
 		}
 	}
 	return c, err
+}
+
+func ArchiveHandoff(home string) error {
+	src := filepath.Join(home, "memory", HandoffFile)
+	info, err := os.Stat(src)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() == 0 {
+		return nil
+	}
+	note, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(home, filepath.FromSlash(HandoffArchive))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	stem := "handoff-" + info.ModTime().UTC().Format("20060102T150405Z")
+	for n := 1; ; n++ {
+		path := filepath.Join(dir, stem+".md")
+		if n > 1 {
+			path = filepath.Join(dir, fmt.Sprintf("%s-%d.md", stem, n))
+		}
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, info.Mode().Perm())
+		if errors.Is(err, fs.ErrExist) {
+			if kept, err := os.ReadFile(path); err == nil && bytes.Equal(kept, note) {
+				return nil
+			}
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		_, err = f.Write(note)
+		if err = errors.Join(err, f.Close()); err != nil {
+			_ = os.Remove(path)
+			return err
+		}
+		return os.Chtimes(path, time.Time{}, info.ModTime())
+	}
 }
