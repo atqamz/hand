@@ -24,6 +24,7 @@ import (
 	"github.com/atqamz/hand/internal/memory"
 	"github.com/atqamz/hand/internal/orient"
 	"github.com/atqamz/hand/internal/proc"
+	"github.com/atqamz/hand/internal/retention"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
 	"github.com/atqamz/hand/internal/update"
@@ -500,6 +501,8 @@ func doctorMCPServices(ctx context.Context, st *state.Store, c *checks, home str
 	}
 }
 
+const memoryLines = 30
+
 func doctorMemory(c *checks, home string) {
 	budget := orient.DefaultBudget.MemoryBytes
 	core, err := memory.Read(home, memory.OperatorFile, budget)
@@ -525,11 +528,45 @@ func doctorMemory(c *checks, home string) {
 	if len(stray) > 0 {
 		problems = append(problems, strings.Join(stray, ", ")+" never shown by `hand orient`; move each into memory/operator/, for example as imported-ID.md")
 	}
+	faults, err := memory.Check(home, time.Now(), false)
+	shown := map[memory.Kind]int{}
+	for _, f := range faults {
+		if shown[f.Kind]++; shown[f.Kind] <= memoryLines {
+			problems = append(problems, f.Text)
+		}
+	}
+	more := 0
+	for _, n := range shown {
+		more += max(n-memoryLines, 0)
+	}
+	if more > 0 {
+		problems = append(problems, fmt.Sprintf("and %d more, shown once these are repaired", more))
+	}
+	if len(faults) > 0 {
+		problems = append(problems, "repair as references/operator-memory.md of the secondhand skill says")
+	}
+	if err != nil {
+		problems = append(problems, "not checked: "+err.Error())
+	}
+	level := "warn"
+	if len(problems) == 0 {
+		level = "info"
+	}
+	left, err := memory.Leftovers(home)
+	if err != nil {
+		level, problems = "warn", append(problems, "not checked: "+err.Error())
+	}
+	if left.Pictures > 0 {
+		problems = append(problems, fmt.Sprintf("memory/ holds %d picture(s), %s; pictures belong under reports/ or shots/", left.Pictures, retention.Size(left.PictureBytes)))
+	}
+	if left.Handoffs > 0 {
+		problems = append(problems, fmt.Sprintf("%d old handoff note(s) memory/handoff-*.md; move them into %s/", left.Handoffs, memory.HandoffArchive))
+	}
 	if len(problems) == 0 {
 		c.add("memory", "ok", "")
 		return
 	}
-	c.add("memory", "warn", strings.Join(problems, "; "))
+	c.add("memory", level, strings.Join(problems, "; "))
 }
 
 func doctorProjects(ctx context.Context, st *state.Store, c *checks) {

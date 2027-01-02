@@ -48,6 +48,7 @@ type operatorMemory struct {
 	budget     int
 	topics     [][]string
 	topicTotal int
+	faults     string
 }
 
 type section struct {
@@ -251,6 +252,10 @@ func Build(ctx context.Context, st *state.Store, home, pane string, watch, manag
 	om := &operatorMemory{core: core, lines: core.Lines, budget: b.MemoryBytes, topicTotal: topicTotal}
 	for _, t := range topics {
 		om.topics = append(om.topics, []string{t.File, strconv.FormatInt(t.Bytes, 10), Clip(t.Title, b.TitleBytes)})
+	}
+	faults, _ := memory.Check(home, time.Now(), true)
+	if summary := memory.Summary(faults); summary != "" {
+		om.faults = summary + "; run `hand doctor` for the lines"
 	}
 
 	activeFields := []string{"id", "project", "title", "attempt", "report", "open_decisions"}
@@ -844,6 +849,9 @@ func render(home string, f state.Fleet, move, supervisor, you string, turn Turn,
 	}
 	if silent != "" {
 		d.Field("unreachable", silent)
+	}
+	if om.faults != "" {
+		d.Field("memory", om.faults)
 	}
 	for _, s := range sections {
 		if len(s.rows) > 0 || s.name != "closable" {

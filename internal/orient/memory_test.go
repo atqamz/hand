@@ -263,3 +263,44 @@ func TestBytesOverBudgetWithEveryLineShownIsNotOver(t *testing.T) {
 		t.Fatalf("a core with every line shown is flagged:\n%s", out)
 	}
 }
+
+func TestOrientCountsMemoryFaultsInOneLine(t *testing.T) {
+	st, home := setup(t)
+	line := func() string {
+		t.Helper()
+		doc, err := Build(context.Background(), st, home, "", true, true, Turn{}, DefaultBudget)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var found []string
+		for _, l := range strings.Split(doc.String(), "\n") {
+			if strings.HasPrefix(l, "memory:") {
+				found = append(found, l)
+			}
+		}
+		return strings.Join(found, "\n")
+	}
+	if err := os.RemoveAll(filepath.Join(home, "memory")); err != nil {
+		t.Fatal(err)
+	}
+	if got := line(); got != "" {
+		t.Fatalf("a fleet without memory shows %q", got)
+	}
+	if err := os.MkdirAll(filepath.Join(home, "memory"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(home, "memory", memory.OperatorFile), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("- Holds.\n")
+	if got := line(); got != "" {
+		t.Fatalf("memory without a fault shows %q", got)
+	}
+	write("- Old (until 2020-01-01).\n- Older (until 2019-01-01).\n")
+	if got := line(); !strings.Contains(got, "2 rules past their date") || !strings.Contains(got, "`hand doctor`") || strings.Contains(got, "\n") {
+		t.Fatalf("memory line = %q", got)
+	}
+}
