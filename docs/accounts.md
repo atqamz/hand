@@ -1,6 +1,6 @@
 # Accounts
 
-An account is a name for one folder in which you signed in to Claude or Codex, so that several logins can live side by side. Hand knows the name and the folder. It never reads, copies or deletes the files of a login; of the config file in a Claude folder (`.claude.json`, or its older name `.config.json`) it reads one flag, `hasCompletedOnboarding` (see [Sign in](#sign-in)). When you sign in through the window, the Board passes the screen of the harness and what you type or paste through its memory and keeps none of it.
+An account is a name for one folder in which you signed in to Claude or Codex, so that several logins can live side by side. Hand knows the name and the folder. It never reads, copies or deletes a login file: `.credentials.json`, `auth.json`, `config.toml` or a keychain entry. Of the config file in a Claude folder (`.claude.json`, or its older name `.config.json`) it reads one flag, `hasCompletedOnboarding` (see [Sign in](#sign-in)). When you sign in through the window, the Board passes the screen of the harness and what you type or paste through its memory and keeps none of it.
 
 ## Sign in
 
@@ -38,9 +38,28 @@ The Accounts page of the Hand window on the host adds and removes a name too, th
 
 The page also lists the accounts of each [second machine](second-host.md#workers-on-a-second-machine) that runs workers for the host, and adds and removes them in that machine's own `accounts.json`. The login stays on that machine: only names, folders and states come to the host. "Sign in" on that page opens the sign-in there too: the program runs on the second machine, and its screen shows in the window on the host. Codex shows a one-time code there, which you enter in the browser of the host.
 
+## Fill a new account
+
+A new folder has none of what you set up in `~/.claude` or `~/.codex`. `hand account fill claude work` shows what Hand would take from there and writes nothing; `--yes` writes it.
+
+| Part | Claude | Codex |
+|---|---|---|
+| Instructions | `CLAUDE.md` with one line, `@~/.claude/CLAUDE.md` | links to `AGENTS.md` and `AGENTS.override.md` |
+| Rules | a link to `rules/` | none: `rules/` holds rules that Codex writes itself |
+| Skills | a link for each skill, without `synced` and names that start with a dot | the same |
+
+Nothing else arrives. The settings of `~/.claude/settings.json` and `~/.codex/config.toml` stay where they are. Links follow your later edits.
+
+- Nothing that is there is overwritten or removed, and a `skills` folder that is a link is left alone. A second run adds only what is missing.
+- A skill that you delete leaves a dead link.
+- A link that cannot be made is listed, the rest is done, and the command ends with an error. On Windows a link needs Developer Mode.
+- Restart a running session of the account so that it loads all of it; a resume keeps the conversation.
+
+The `lacks` column of `hand account` names the parts that `~/.claude` or `~/.codex` has and the account has none of: `instructions`, `rules` and `skills`. `hand account default` and `hand account spare` warn about such an account. On a [second machine](second-host.md#workers-on-a-second-machine), run `hand account fill` there; it takes from that machine's own folder.
+
 ## Check
 
-`hand account` lists each account as `ok`, `not signed in`, `no folder` or `unknown` (the status command could not be run or did not answer in time). `hand doctor` has one `signed in HARNESS (NAME)` row per account. Both run `claude auth status` or `codex login status` in the folder and use only the exit status. A wrong path is not created.
+`hand account` lists each account with what it [lacks](#fill-a-new-account) and as `ok`, `not signed in`, `no folder` or `unknown` (the status command could not be run or did not answer in time). `hand doctor` has one `signed in HARNESS (NAME)` row per account. Both run `claude auth status` or `codex login status` in the folder and use only the exit status. A wrong path is not created.
 
 A provider key wins over the login of a folder, so the check and a start on an account remove the variables of their own harness. On a Claude account they are `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `AWS_BEARER_TOKEN_BEDROCK`, `ANTHROPIC_FOUNDRY_API_KEY`, `ANTHROPIC_FOUNDRY_AUTH_TOKEN`, `ANTHROPIC_AWS_API_KEY`, `ANTHROPIC_IDENTITY_TOKEN`, `ANTHROPIC_PROFILE`, `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`, `ANTHROPIC_IDENTITY_TOKEN_FILE`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `CLAUDE_CODE_USE_MANTLE`, `CLAUDE_CODE_USE_ANTHROPIC_AWS`, `CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD`, and `CLAUDE_SECURESTORAGE_CONFIG_DIR`. On a Codex account they are `CODEX_API_KEY` and `CODEX_ACCESS_TOKEN`. For Claude it also sets `ANTHROPIC_CONFIG_DIR` to `anthropic` inside the account's folder, so that no profile outside it signs in.
 

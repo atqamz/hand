@@ -188,14 +188,18 @@ func cmdAccountSpare(r *runner, args []string) error {
 	if name != "" {
 		d.Field("spare", name)
 	}
-	if err := formerSpareWorkers(r.ctx(), st, &d); err != nil {
+	var lacks []string
+	if a, err := findAccount(r.env.Getenv, pos[0], name); err == nil {
+		lacks = r.lacksHelp(a)
+	}
+	if err := formerSpareWorkers(r.ctx(), st, &d, lacks); err != nil {
 		r.warn("the workers that still run on a former spare cannot be read: " + err.Error())
 	}
 	r.fieldWarn(&d)
 	return r.print(&d)
 }
 
-func formerSpareWorkers(ctx context.Context, st *state.Store, d *toon.Doc) error {
+func formerSpareWorkers(ctx context.Context, st *state.Store, d *toon.Doc, help []string) error {
 	live, err := st.LiveAttempts(ctx)
 	if err != nil {
 		return err
@@ -210,10 +214,10 @@ func formerSpareWorkers(ctx context.Context, st *state.Store, d *toon.Doc) error
 			rows = append(rows, []string{state.AttemptRef(a.ID), state.TaskRef(a.TaskID), a.Harness + " (" + a.Account + ")"})
 		}
 	}
-	if len(rows) == 0 {
-		return nil
+	if len(rows) > 0 {
+		d.Rows("still_running", []string{"attempt", "task", "account"}, rows)
+		help = append(help, "Hand types nothing more to these workers, and their turns go on there. Stop each with `hand attempt stop aN`; `hand attempt send --anyway` first tells one to commit its work")
 	}
-	d.Rows("still_running", []string{"attempt", "task", "account"}, rows)
-	d.Help("Hand types nothing more to these workers, and their turns go on there. Stop each with `hand attempt stop aN`; `hand attempt send --anyway` first tells one to commit its work")
+	d.Help(help...)
 	return nil
 }
