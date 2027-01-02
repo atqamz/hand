@@ -59,10 +59,7 @@ fun splitQuestion(text: String): Question {
 
   val hidden = rest.sumOf { words(plain(it)) }
   if (hidden < FOLD_WORDS) return open
-  val amounts =
-    rest.filter { it !is MdCodeBlock }
-      .flatMap { block -> MONEY.findAll(plain(block)).map { it.value }.toList() }
-      .distinct()
+  val amounts = rest.flatMap { block -> MONEY.findAll(plain(block)).map { it.value }.toList() }.distinct()
   return Question(lead, warning, rest, blocks.filterIsInstance<MdPictures>(), hidden, amounts)
 }
 
@@ -183,9 +180,20 @@ private fun lines(block: MdBlock): List<List<MdInline>> =
     is MdCodeBlock, is MdRule, is MdPictures, is MdFigure -> emptyList()
   }
 
+private val SHELL_ARGUMENT = Regex("""\$\d(?![\d.,])""")
+
+private fun plain(line: List<MdInline>) = line.joinToString("") { plain(it) }
+
 private fun plain(block: MdBlock): String =
-  if (block is MdCodeBlock) block.text
-  else lines(block).joinToString("\n") { line -> line.joinToString("") { plain(it) } }
+  when (block) {
+    is MdCodeBlock -> block.text.replace(SHELL_ARGUMENT, "argument")
+    is MdQuote -> block.blocks.joinToString("\n") { plain(it) }
+    is MdList ->
+      block.items.joinToString("\n") { item ->
+        (listOf(plain(item.lead)) + item.blocks.map { plain(it) }).joinToString("\n")
+      }
+    else -> lines(block).joinToString("\n") { plain(it) }
+  }
 
 private fun bold(block: MdBlock) = lines(block).any { strongRanges(it, 0).isNotEmpty() }
 

@@ -24,6 +24,7 @@ private fun read(block: MdBlock): String =
     is MdParagraph -> block.lines.joinToString(" ") { read(*it.toTypedArray()) }
     is MdList -> "list " + block.items.joinToString("; ") { read(*it.lead.toTypedArray()) }
     is MdCodeBlock -> "code"
+    is MdQuote -> "quote"
     is MdPictures -> "picture"
     else -> block.toString()
   }
@@ -74,10 +75,19 @@ class QuestionTest {
       ),
       Split(
         "a code block",
-        "$FIRST $MORE\n\n```\n**not bold** EUR 5\n```\n\nThen **stop**.",
+        "$FIRST $MORE\n\n```\n**not bold** EUR 5\nawk '{print \$1}'\n```\n\nThen **stop**.",
         FIRST,
         "Then *stop*.",
-        "$MORE / code"
+        "$MORE / code",
+        listOf("EUR 5")
+      ),
+      Split(
+        "code inside a quote",
+        "$FIRST $MORE\n\n> ```\n> pay EUR 7\n> ```\n\nThen **stop**.",
+        FIRST,
+        "Then *stop*.",
+        "$MORE / quote",
+        listOf("EUR 7")
       ),
       Split(
         "a picture",
