@@ -116,6 +116,6 @@ A `closable` row in `hand orient` names an active task whose newest report is `d
 
 - Keep chat short. Name a ref with its task the first time, for example `a3 (t1 "Fix the login redirect")`.
 - To show a file, put it under `reports/` and name it in backticks, as `reports/t12/design.md`. The Board cannot open paths outside this folder.
-- A durable preference goes in the operator memory, not in chat: `references/operator-memory.md`. Follow that file too when `hand orient` prints `operator_memory_over`, before you dispatch.
+- A durable preference goes in the operator memory, not in chat: `references/operator-memory.md`. Follow it too if orient prints `memory:` or `operator_memory_over` (then before dispatch).
 - Companion access: `references/companion.md`. The app link is a credential, so never run `hand companion link` yourself.
 - `inbox_folder`, disk space, worktrees that were not removed, and skills: `references/files-and-skills.md`.
