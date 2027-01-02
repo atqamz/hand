@@ -50,7 +50,7 @@ func TestCheckFindsWhatItCanProveAndNothingElse(t *testing.T) {
 			want:  []string{"memory/operator.md:2 ended on 2027-01-01"},
 		},
 		"a date that is only shown or quoted": {
-			files: map[string]string{"memory/operator/a.md": "- Add its end, as `(until 2020-01-01)`.\n- The words were \"wait (until 2020-01-01)\" then.\n> (until 2020-01-01)\n\n```\n(until 2020-01-01)\n```\n"},
+			files: map[string]string{"memory/operator/a.md": "- Add its end, as `(until 2020-01-01)`.\n- The words were \"wait (until 2020-01-01)\" then.\n> (until 2020-01-01)\n\n```\n(until 2020-01-01)\n```\n~~~\n```\n(until 2020-01-01)\n```\n~~~\n- Show ``(until 2020-01-01)`` as syntax.\n"},
 		},
 		"files over their limits": {
 			files: map[string]string{
@@ -80,6 +80,7 @@ func TestCheckFindsWhatItCanProveAndNothingElse(t *testing.T) {
 					"- Quoted: \"write it to `reports/t9/gone.md`\" and “`reports/t9/gone.md`”.\n" +
 					"> `reports/t9/gone.md`\n" +
 					"- A repository's own: `internal/board`, `docs/api.md`, and a folder this fleet never had: `shots/t1/a.png`.\n" +
+					"- Dots: `reports/t7/...` and `reports/t1/here.md.`.\n" +
 					"- A command: `cat reports/t9/gone.md`, an unquoted reports/t9/gone.md.\n\n```\n`reports/t9/gone.md`\n```\n",
 			},
 		},
@@ -92,6 +93,13 @@ func TestCheckFindsWhatItCanProveAndNothingElse(t *testing.T) {
 		},
 		"a core line that its topic also holds": {
 			files: map[string]string{"memory/operator.md": "- " + long + "\n", "memory/operator/a.md": "- " + long + "\n"},
+		},
+		"bullets that differ only in spacing": {
+			files: map[string]string{"memory/operator/a.md": "- " + long + " Answer `A  B`.\n- " + long + " Answer `A B`.\n"},
+		},
+		"a path between two backticks": {
+			files: map[string]string{"memory/operator/a.md": "- See ``memory/gone.md``.\n"},
+			want:  []string{"memory/operator/a.md:1 names `memory/gone.md`, which does not exist"},
 		},
 		"bullets that differ only further down": {
 			files: map[string]string{"memory/operator/a.md": "- " + long + "\n  Only for the first.\n- " + long + "\n  Only for the second.\n"},

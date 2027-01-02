@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/atqamz/hand/internal/markdown"
 )
 
 const (
@@ -175,7 +177,7 @@ func notes(home string) ([]note, error) {
 func rules(text string) []rule {
 	var out []rule
 	var cur rule
-	fenced := false
+	fence := ""
 	flush := func() {
 		if len(cur.text) > 0 {
 			out = append(out, cur)
@@ -185,12 +187,16 @@ func rules(text string) []rule {
 	for i, raw := range strings.Split(text, "\n") {
 		line := strings.TrimRight(raw, "\r")
 		trimmed := strings.TrimSpace(line)
-		fence := strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~")
-		if !fenced && !fence && (trimmed == "" || strings.HasPrefix(trimmed, "#")) {
+		opens := ""
+		if fence == "" {
+			opens = markdown.OpensFence(trimmed)
+		}
+		code := fence != "" || opens != ""
+		if !code && (trimmed == "" || strings.HasPrefix(trimmed, "#")) {
 			flush()
 			continue
 		}
-		bullet := !fenced && (strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "* "))
+		bullet := !code && (strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "* "))
 		if bullet {
 			flush()
 		}
@@ -198,12 +204,15 @@ func rules(text string) []rule {
 			cur.line, cur.bullet = i+1, bullet
 		}
 		cur.text = append(cur.text, line)
-		if !fenced && !fence && !strings.HasPrefix(trimmed, ">") {
+		if !code && !strings.HasPrefix(trimmed, ">") {
 			cur.prose = append(cur.prose, line)
 			cur.proseFromLine = append(cur.proseFromLine, i+1)
 		}
-		if fence {
-			fenced = !fenced
+		switch {
+		case opens != "":
+			fence = opens
+		case fence != "" && markdown.ClosesFence(trimmed, fence):
+			fence = ""
 		}
 	}
 	flush()
@@ -214,7 +223,12 @@ func (r rule) key() string {
 	if !r.bullet {
 		return ""
 	}
-	return strings.Join(strings.Fields(strings.Join(r.text, " ")[2:]), " ")
+	lines := slices.Clone(r.text)
+	lines[0] = lines[0][2:]
+	for i := range lines {
+		lines[i] = strings.TrimSpace(lines[i])
+	}
+	return strings.TrimSpace(strings.Join(lines, " "))
 }
 
 type span struct {
@@ -239,7 +253,10 @@ func (r rule) outsideQuotes() (string, []span) {
 		i += counted
 		open, end := s[i:i+1], ""
 		switch s[i] {
-		case '`', '"':
+		case '`':
+			open = s[i : len(s)-len(strings.TrimLeft(s[i:], "`"))]
+			end = open
+		case '"':
 			end = open
 		default:
 			open, end = "“", "”"
@@ -254,8 +271,8 @@ func (r rule) outsideQuotes() (string, []span) {
 		switch {
 		case j < 0:
 			plain.WriteString(open)
-		case open == "`":
-			spans = append(spans, span{s[i+1 : i+1+j], r.proseFromLine[line]})
+		case open[0] == '`':
+			spans = append(spans, span{s[i+len(open) : next-len(end)], r.proseFromLine[line]})
 		}
 		line += strings.Count(s[i:next], "\n")
 		counted = next
@@ -267,8 +284,8 @@ func isGone(home, userHome, named string) bool {
 	if strings.Contains(p, ":") {
 		p = lineRef.ReplaceAllString(p, "")
 	}
-	p = strings.TrimRight(p, "./")
-	if !strings.Contains(p, "/") || strings.ContainsAny(p, " \t\n*?<>{}[]$|=,;()\"'#:%\\!&^…") || strings.Contains(p, "...") {
+	p = strings.TrimRight(p, "/")
+	if !strings.Contains(p, "/") || strings.HasSuffix(p, ".") || strings.ContainsAny(p, " \t\n*?<>{}[]$|=,;()\"'#:%\\!&^…") || strings.Contains(p, "...") {
 		return false
 	}
 	var tries []string
