@@ -35,6 +35,7 @@ func (w *watcher) reapWorktrees(ctx context.Context) {
 }
 
 func (w *watcher) reap(ctx context.Context) bool {
+	w.r.dropCleanedLocks(ctx, w.st)
 	p, err := harness.LoadPolicy(w.r.home)
 	if err != nil {
 		if !w.reapWarned.Swap(true) {
@@ -106,7 +107,7 @@ func (w *watcher) reapScratch(ctx context.Context, window time.Duration) {
 }
 
 func (w *watcher) reapOne(ctx context.Context, c luvus.Client, terms []luvus.Terminal, a state.Attempt, window time.Duration) {
-	unlock, ok, err := w.r.attemptLock(a.ID, false)
+	unlock, ok, err := w.r.attemptLock(w.st, a.ID, false)
 	if err != nil || !ok {
 		return
 	}

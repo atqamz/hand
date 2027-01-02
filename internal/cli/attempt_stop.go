@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/atqamz/hand/internal/flock"
 	"github.com/atqamz/hand/internal/gitcfg"
 	"github.com/atqamz/hand/internal/luvus"
 	runnerpkg "github.com/atqamz/hand/internal/runner"
@@ -79,7 +80,7 @@ func cmdAttemptStop(r *runner, args []string) error {
 		return err
 	}
 	return r.withAttempts(func(ctx context.Context, st *state.Store, c luvus.Client) error {
-		unlock, err := r.waitAttempt(id)
+		unlock, err := r.waitAttempt(st, id)
 		if err != nil {
 			return err
 		}
@@ -167,6 +168,7 @@ func cmdAttemptClean(r *runner, args []string) error {
 		if _, err := st.CleanAttempt(ctx, id); err != nil {
 			return err
 		}
+		flock.Remove(r.lockPath(ref))
 		var d toon.Doc
 		d.Field("attempt", ref)
 		d.Field("removed", a.Worktree)

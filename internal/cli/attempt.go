@@ -384,7 +384,7 @@ func (r *runner) launchWorker(ctx context.Context, st *state.Store, c luvus.Clie
 	if err != nil {
 		return a, startedNothing(err)
 	}
-	unlock, err := r.holdLaunch(a.ID)
+	unlock, err := r.holdLaunch(st, a.ID)
 	if err != nil {
 		return a, r.failLaunch(ctx, st, a, err)
 	}

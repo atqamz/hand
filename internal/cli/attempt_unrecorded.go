@@ -57,17 +57,17 @@ func (r *runner) dropMark(ref string) error {
 	return nil
 }
 
-func (r *runner) waitAttempt(id int64) (func(), error) {
-	unlock, held, err := r.attemptLock(id, false)
+func (r *runner) waitAttempt(st *state.Store, id int64) (func(), error) {
+	unlock, held, err := r.attemptLock(st, id, false)
 	if err == nil && !held {
 		fmt.Fprintf(r.env.Stderr, "hand: waiting for the command that starts or changes %s; if it never ends, end that command\n", state.AttemptRef(id))
-		unlock, _, err = r.attemptLock(id, true)
+		unlock, _, err = r.attemptLock(st, id, true)
 	}
 	return unlock, err
 }
 
-func (r *runner) holdLaunch(id int64) (func(), error) {
-	unlock, _, err := r.attemptLock(id, true)
+func (r *runner) holdLaunch(st *state.Store, id int64) (func(), error) {
+	unlock, _, err := r.attemptLock(st, id, true)
 	if err != nil {
 		return nil, err
 	}

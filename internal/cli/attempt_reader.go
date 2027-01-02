@@ -165,7 +165,7 @@ func startReader(r *runner, taskID int64, spec harness.Spec, brief []byte, paths
 		if err != nil {
 			return startedNothing(err)
 		}
-		unlock, err := r.holdLaunch(a.ID)
+		unlock, err := r.holdLaunch(st, a.ID)
 		if err != nil {
 			return r.failLaunch(ctx, st, a, err)
 		}
@@ -270,7 +270,7 @@ func cmdAttemptReading(r *runner, args []string) error {
 		fmt.Fprintln(r.env.Stdout, ref+" is reading; its report goes to Hand when claude ends")
 		answer = harness.RunReader(ctx, a.Argv, r.environ(), *folder, r.readerDir(a), *version, *limit)
 	}
-	unlock, _, err := r.attemptLock(id, true)
+	unlock, _, err := r.attemptLock(st, id, true)
 	if err != nil {
 		return err
 	}

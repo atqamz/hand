@@ -143,7 +143,8 @@ func (fx *readerFixture) cleaned(id int64) {
 	fx.h.t.Helper()
 	eventually(fx.h.t, func() bool {
 		_, err := os.Lstat(filepath.Join(fx.h.home, "scratch", "t1-a"+strconv.FormatInt(id, 10)))
-		return fx.attempt(id).CleanedAt != "" && os.IsNotExist(err) && !slices.ContainsFunc(recordedWorkers(fx.pids), func(w recordedWorker) bool { return workerAlive(w.pid, w.marker) })
+		_, lock := os.Lstat(filepath.Join(fx.h.home, "locks", state.AttemptRef(id)+".lock"))
+		return fx.attempt(id).CleanedAt != "" && os.IsNotExist(err) && os.IsNotExist(lock) && !slices.ContainsFunc(recordedWorkers(fx.pids), func(w recordedWorker) bool { return workerAlive(w.pid, w.marker) })
 	})
 }
 
