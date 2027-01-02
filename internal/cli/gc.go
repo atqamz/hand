@@ -2,23 +2,33 @@ package cli
 
 import (
 	"fmt"
+	"path"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/atqamz/hand/internal/inbox"
+	"github.com/atqamz/hand/internal/memory"
 	"github.com/atqamz/hand/internal/retention"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
 )
 
-const gcUsage = "usage: hand gc --older-than DURATION [--yes] [SCOPE...]; DURATION is a number of days from 1d to 9999d, like 30d; a SCOPE is reports, shots or a path inside one, like reports/t12, and with no SCOPE the generated MCP configs in mcp-run/gen are also listed; flags come before scopes"
+const gcUsage = "usage: hand gc --older-than DURATION [--yes] [SCOPE...]; DURATION is a number of days from 1d to 9999d, like 30d; a SCOPE is reports, shots or a path inside one, like reports/t12, and a SCOPE can also be memory/archive/handoffs, whose copies are listed once they are 30 days old or older than DURATION, whichever is longer; with no SCOPE the generated MCP configs in mcp-run/gen are also listed; flags come before scopes"
 
 var gcFields = []string{"path", "files", "bytes", "oldest"}
 
 func init() {
 	commands["gc"] = cmdGC
+}
+
+func gcScope(arg string) (string, error) {
+	if clean := path.Clean(filepath.ToSlash(arg)); clean == memory.HandoffArchive || strings.HasPrefix(clean, memory.HandoffArchive+"/") {
+		return clean, nil
+	}
+	return retention.Scope(arg)
 }
 
 func cmdGC(r *runner, args []string) error {
@@ -40,7 +50,7 @@ func cmdGC(r *runner, args []string) error {
 		if strings.HasPrefix(arg, "-") {
 			return usageError{gcUsage}
 		}
-		s, err := retention.Scope(arg)
+		s, err := gcScope(arg)
 		if err != nil {
 			return usageError{"gc: scope " + err.Error()}
 		}
@@ -74,7 +84,11 @@ func cmdGC(r *runner, args []string) error {
 	}
 	all = append(all, gen...)
 	now := r.env.Now()
-	found := retention.Within(retention.Older(all, now, age), scopes)
+	handoffs, err := retention.Handoffs(r.home)
+	if err != nil {
+		return err
+	}
+	found := retention.Within(append(retention.Older(all, now, age), retention.Older(handoffs, now, max(age, retention.HandoffAge))...), scopes)
 	marks, err := retention.Marks(r.ctx(), st, r.home, found)
 	if err != nil {
 		return err
@@ -131,7 +145,11 @@ func cmdGC(r *runner, args []string) error {
 		d.Rows("failed", []string{"path", "error"}, frows)
 	}
 	if !*yes && len(found) > 0 {
-		d.Help("Delete with `hand gc --older-than " + *older + " --yes`, which scans again, or name a scope after the flags to delete part of them; memory/ and briefs/ are never touched")
+		again := "hand gc --older-than " + *older + " --yes"
+		for _, s := range scopes {
+			again += " " + toon.ShellWord(s)
+		}
+		d.Help("Delete with `" + again + "`, which scans again, or name a scope after the flags to delete part of them; briefs/ is never touched, and of memory/ only old handoff copies in " + memory.HandoffArchive + "/")
 	}
 	if err := r.print(&d); err != nil {
 		return err

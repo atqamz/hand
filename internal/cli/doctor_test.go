@@ -338,6 +338,17 @@ func TestDoctorNamesTheFixForEachProblem(t *testing.T) {
 			fx.write(filepath.Join(fx.h.home, "memory", "operator.md"), strings.Repeat("x", 3999)+"\n")
 		}},
 		{"no memory folder", "memory", "ok", "", 0, func(fx *doctorFixture) { fx.removeAll(filepath.Join(fx.h.home, "memory")) }},
+		{"memory faults by line", "memory", "warn", "memory/operator.md:1 ended on 2020-01-01; memory/operator.md:2 names `memory/gone.md`, which does not exist; repair as references/operator-memory.md", 0, func(fx *doctorFixture) {
+			fx.write(filepath.Join(fx.h.home, "memory", "operator.md"), "- Old (until 2020-01-01).\n- See `memory/gone.md`.\n")
+		}},
+		{"more faults than are named", "memory", "warn", "memory/operator.md:30 ended on 2020-01-01; and 5 more, shown once these are repaired", 0, func(fx *doctorFixture) {
+			fx.write(filepath.Join(fx.h.home, "memory", "operator.md"), strings.Repeat("- x (until 2020-01-01)\n", 35))
+		}},
+		{"pictures and old handoffs", "memory", "info", "memory/ holds 1 picture(s), 0.0 KB; pictures belong under reports/ or shots/; 2 old handoff note(s) memory/handoff-*.md; move them into memory/archive/handoffs/", 0, func(fx *doctorFixture) {
+			for _, name := range []string{"a.png", "handoff-s1.md", "handoff-s2.md", "handoff.md"} {
+				fx.write(filepath.Join(fx.h.home, "memory", name), "x")
+			}
+		}},
 		{"server stale", "luvus server", "warn", "run `hand update`", 0, func(fx *doctorFixture) { fx.serve("0.14.2") }},
 		{"server not running", "luvus server", "info", "not running", 0, func(fx *doctorFixture) {
 			fx.h.vars["HAND_LUVUS_SOCKET"] = filepath.Join(fx.h.t.TempDir(), "none.sock")

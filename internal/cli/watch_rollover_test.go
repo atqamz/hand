@@ -230,6 +230,9 @@ func TestRolloverStartsAFreshSessionOnceTheSupervisorIsOverTheLimitAndStill(t *t
 	if _, err := os.Stat(filepath.Join(fx.h.home, "memory", "last-turns.md")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("last-turns.md after a session with no conversation: %v", err)
 	}
+	if _, err := os.Stat(filepath.Join(fx.h.home, "memory", "archive")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("an archive for a rollover without an old note: %v", err)
+	}
 	events := fx.rolledOver(t)
 	if len(events) != 1 || events[0] != "s2: continues s1 (session "+old+", 350000 tokens); new session "+sups[1].Session {
 		t.Fatalf("events = %q", events)
@@ -413,6 +416,13 @@ func TestRolloverIgnoresAnOldNoteAndWaitsForANewOne(t *testing.T) {
 	fx.advanceUntil(t, 10*time.Minute, func() bool { return len(rolloverAlerts(fx.notify)) == 1 })
 	if sups := fx.supervisors(t); len(sups) != 1 || !sups[0].Live() {
 		t.Fatalf("supervisors = %+v", sups)
+	}
+	copies, err := filepath.Glob(filepath.Join(fx.h.home, "memory", "archive", "handoffs", "handoff-*.md"))
+	if err != nil || len(copies) != 1 {
+		t.Fatalf("copies of the old note = %q, %v", copies, err)
+	}
+	if body, err := os.ReadFile(copies[0]); err != nil || string(body) != "# old handoff\n" {
+		t.Fatalf("copy = %q, %v", body, err)
 	}
 }
 
