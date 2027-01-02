@@ -196,6 +196,16 @@ func TestFillByHarnessAndState(t *testing.T) {
 			fault: "is not a JSON object", lacks: []string{"instructions"}},
 		{name: "a list that is not a list", harness: "claude", own: map[string]string{"settings.json": deny}, account: map[string]string{"settings.json": `{"permissions": {"deny": "Read(y)"}}`},
 			fault: "permissions.deny is not", lacks: []string{"deny"}},
+		{name: "a rule that is null", harness: "claude", own: map[string]string{"settings.json": `{"permissions": {"deny": [null]}}`}, account: map[string]string{},
+			fault: "permissions.deny is not", lacks: []string{"deny"}},
+		{name: "a rule of the account that is a number", harness: "claude", own: map[string]string{"settings.json": deny}, account: map[string]string{"settings.json": `{"permissions": {"deny": [1]}}`},
+			fault: "permissions.deny is not"},
+		{name: "a hook that is a number", harness: "claude", own: map[string]string{"settings.json": `{"hooks": {"Stop": [{"hooks": [42]}]}}`}, account: map[string]string{},
+			fault: "hooks.Stop is not", lacks: []string{"hooks"}},
+		{name: "a matcher that is not text", harness: "claude", own: map[string]string{"settings.json": `{"hooks": {"Stop": [{"matcher": 42, "hooks": [{"command": "x"}]}]}}`}, account: map[string]string{},
+			fault: "hooks.Stop is not", lacks: []string{"hooks"}},
+		{name: "an attribution that is not an object", harness: "claude", own: map[string]string{"settings.json": `{"attribution": 42}`}, account: map[string]string{},
+			fault: "attribution is not"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -259,6 +269,27 @@ func TestFillLeavesALinkedSettingsFileAndALinkedSkillsFolderAlone(t *testing.T) 
 	}
 	if got := Lacks(env, a); got != nil {
 		t.Fatalf("lacks %q, which the fill does not add", got)
+	}
+}
+
+func TestFillKeepsASettingsFileThatChangedAfterThePlan(t *testing.T) {
+	t.Parallel()
+	for _, account := range []map[string]string{{"settings.json": `{"model": "opus"}`}, {}} {
+		env, a := fillFixture(t, "claude", map[string]string{"settings.json": `{"permissions": {"deny": ["Read(x)"]}}`}, account)
+		f, err := PlanFill(env, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		later := `{"permissions": {"deny": ["Read(later)"]}}`
+		if err := os.WriteFile(filepath.Join(a.Folder, "settings.json"), []byte(later), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Apply(); err == nil || !strings.Contains(err.Error(), "settings.json changed") {
+			t.Fatalf("err = %v", err)
+		}
+		if got := tree(t, a.Folder); got["settings.json"] != later || f.Deny[0].State != FillFailed {
+			t.Fatalf("folder %q, deny %+v", got, f.Deny)
+		}
 	}
 }
 

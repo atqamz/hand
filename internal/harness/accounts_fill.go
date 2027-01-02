@@ -38,6 +38,7 @@ type Fill struct {
 	Attribution FillRule
 	LeftOut     []string
 	settings    []byte
+	before      []byte
 }
 
 type FillFile struct{ Part, File, From, State, Why string }
@@ -222,10 +223,7 @@ func (f *Fill) Apply() error {
 		f.Files[i].State, f.Files[i].Why = made(err)
 	}
 	if f.settings != nil {
-		state, why := made(fsx.WriteFile(filepath.Join(f.Account.Folder, "settings.json"), 0o600, func(w io.Writer) error {
-			_, err := w.Write(f.settings)
-			return err
-		}))
+		state, why := made(f.writeSettings())
 		done := func(s *string) {
 			if *s == FillNew {
 				*s = state
@@ -256,6 +254,25 @@ func (f *Fill) Apply() error {
 		return fmt.Errorf("%w: %s: %s", state.ErrConflict, done, Shown(strings.Join(failed, "; ")))
 	}
 	return nil
+}
+
+func (f *Fill) writeSettings() error {
+	path := filepath.Join(f.Account.Folder, "settings.json")
+	info, err := os.Lstat(path)
+	var now []byte
+	if err == nil && info.Mode().IsRegular() {
+		now, err = os.ReadFile(path)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if (info != nil && !info.Mode().IsRegular()) || !bytes.Equal(now, f.before) {
+		return errors.New("settings.json changed since Hand read it, so it is left as it is; run it again")
+	}
+	return fsx.WriteFile(path, 0o600, func(w io.Writer) error {
+		_, err := w.Write(f.settings)
+		return err
+	})
 }
 
 func writeNew(path, text string) error {
@@ -316,6 +333,14 @@ func settingsArray(raw json.RawMessage) ([]json.RawMessage, error) {
 	return out, nil
 }
 
+func settingsString(raw json.RawMessage) (string, bool) {
+	var s *string
+	if json.Unmarshal(raw, &s) != nil || s == nil {
+		return "", false
+	}
+	return *s, true
+}
+
 func settingsValue(entries []accountsEntry, key string) json.RawMessage {
 	for _, e := range slices.Backward(entries) {
 		if e.key == key {
@@ -352,6 +377,7 @@ func (f *Fill) planSettings(home string) error {
 	target := filepath.Join(f.Account.Folder, "settings.json")
 	info, err := os.Lstat(target)
 	link := err == nil && info.Mode()&fs.ModeSymlink != 0
+	f.before, _ = os.ReadFile(target)
 	theirs, err := readSettings(target)
 	if err != nil && !link {
 		return err
@@ -380,15 +406,16 @@ func (f *Fill) planSettings(home string) error {
 		}
 		seen := map[string]bool{}
 		for _, raw := range there {
-			var rule string
-			if json.Unmarshal(raw, &rule) == nil {
-				seen[rule] = true
+			rule, ok := settingsString(raw)
+			if !ok {
+				return m.fault(target, "permissions."+list.name)
 			}
+			seen[rule] = true
 		}
 		listed, added := map[string]bool{}, false
 		for _, raw := range wanted {
-			var rule string
-			if json.Unmarshal(raw, &rule) != nil {
+			rule, ok := settingsString(raw)
+			if !ok {
 				return m.fault(source, "permissions."+list.name)
 			}
 			rules := []string{rule}
@@ -437,9 +464,9 @@ func (f *Fill) planSettings(home string) error {
 		merged, changed = settingsSet(merged, "hooks", b), true
 	}
 	if attribution := settingsValue(mine, "attribution"); attribution != nil {
-		var value any
-		if err := json.Unmarshal(attribution, &value); err != nil {
-			return err
+		var value map[string]any
+		if err := json.Unmarshal(attribution, &value); err != nil || value == nil {
+			return m.fault(source, "attribution")
 		}
 		f.Attribution = FillRule{m.shown(string(settingsRaw(value))), FillKept}
 		if settingsValue(theirs, "attribution") == nil {
@@ -541,9 +568,19 @@ func (m settingsMerge) groups(path, event string, raw json.RawMessage) ([]hookGr
 			return nil, nil, m.fault(path, "hooks."+event)
 		}
 		out[i].entries = entries
-		_ = json.Unmarshal(settingsValue(entries, "matcher"), &out[i].matcher)
+		if raw := settingsValue(entries, "matcher"); raw != nil {
+			var ok bool
+			if out[i].matcher, ok = settingsString(raw); !ok {
+				return nil, nil, m.fault(path, "hooks."+event)
+			}
+		}
 		if out[i].hooks, err = settingsArray(settingsValue(entries, "hooks")); err != nil {
 			return nil, nil, m.fault(path, "hooks."+event)
+		}
+		for _, h := range out[i].hooks {
+			if _, err := accountsEntries(h); err != nil {
+				return nil, nil, m.fault(path, "hooks."+event)
+			}
 		}
 	}
 	return out, list, nil
