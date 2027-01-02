@@ -27,15 +27,18 @@ func TestAccountFillShowsThePlanAndWritesOnlyOnYes(t *testing.T) {
 		}
 	}
 	write(filepath.Join(home, ".claude", "CLAUDE.md"), "mine")
-	write(filepath.Join(home, ".claude", "skills", "review", "SKILL.md"), "mine")
+	write(filepath.Join(home, ".claude", "settings.json"), `{"env": {"TOKEN": "made-up-env-value"}, "model": "opus",
+		"permissions": {"deny": ["Read(~/.claude/x)"]},
+		"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say \u001b]0;title\u0007 made-up-env-value \u202e"}]}]}}`)
 
 	list := h.ok("account")
-	has(t, "account", list, "accounts[3]{harness,name,folder,lacks,state}:", `"instructions, skills"`, "hand account fill HARNESS NAME")
-	has(t, "account default", h.ok("account", "default", "claude", "work"), "claude (work) lacks instructions, skills of your own folder; `hand account fill claude work`")
-	has(t, "account spare", h.ok("account", "spare", "claude", "side"), "claude (side) lacks instructions, skills")
+	has(t, "account", list, "accounts[3]{harness,name,folder,lacks,state}:", `"instructions, deny, hooks"`, "hand account fill HARNESS NAME")
+	has(t, "account default", h.ok("account", "default", "claude", "work"), "claude (work) lacks instructions, deny, hooks of your own folder; `hand account fill claude work`")
+	has(t, "account spare", h.ok("account", "spare", "claude", "side"), "claude (side) lacks instructions, deny, hooks")
 
 	plan := h.ok("account", "fill", "claude", "work")
-	has(t, "plan", plan, "status: planned", "instructions,CLAUDE.md,CLAUDE.md,new", "one line: @~/.claude/CLAUDE.md", "--yes")
+	has(t, "plan", plan, "status: planned", "instructions,CLAUDE.md,CLAUDE.md,new", "one line: @~/.claude/CLAUDE.md", "Stop", `\\x1b`, `\\u202e`, "env.TOKEN, model", "--yes")
+	lacks(t, "plan", plan, "made-up-env-value", "\x1b", "\u202e", "\a")
 	if entries, err := os.ReadDir(folder); err != nil || len(entries) != 0 {
 		t.Fatalf("the plan wrote %v, %v", entries, err)
 	}
@@ -58,8 +61,10 @@ func TestAccountFillShowsThePlanAndWritesOnlyOnYes(t *testing.T) {
 
 	filled := h.ok("account", "fill", "claude", "work", "--yes")
 	has(t, "fill", filled, "status: filled", "made", "restart a running session of claude (work)")
-	if b, err := os.ReadFile(filepath.Join(folder, "CLAUDE.md")); err != nil || string(b) != "@~/.claude/CLAUDE.md\n" {
-		t.Fatalf("CLAUDE.md = %q, %v", b, err)
+	lacks(t, "fill", filled, "made-up-env-value")
+	b, err := os.ReadFile(filepath.Join(folder, "settings.json"))
+	if err != nil || strings.Contains(string(b), "TOKEN") || !strings.Contains(string(b), "Stop") {
+		t.Fatalf("settings = %s, %v", b, err)
 	}
 	has(t, "again", h.ok("account", "fill", "claude", "work", "--yes"), "status: nothing to add", "kept")
 	has(t, "account after", h.ok("account"), "claude,work,"+toon.Value(folder)+`,"",`)
