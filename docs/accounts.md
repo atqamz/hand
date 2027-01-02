@@ -33,6 +33,7 @@ On Windows, write each `\` twice:
 
 - A name uses a-z, 0-9 and `-`. `default` is reserved: it is the login the harness uses when Hand chooses no folder.
 - A folder is an absolute path (`~` is not expanded), is listed once, and is not `~/.claude` or `~/.codex`. It can be anywhere: an entry with a folder outside `accounts/` works the same.
+- The file has one key for each harness. A key other than `claude` and `codex` that is a name by the same rule, such as `omp` from a later Hand, is the entry of a harness that this Hand does not know. Hand skips it whatever it holds, `add` and `remove` keep all of it in its place, and `hand account` names it as `skipped`. The Board's answers and the window do not show it. A key that is not a name, such as `Claude`, is a fault of the file.
 
 The Accounts page of the Hand window on the host adds and removes a name too, through the Board ([routes](api.md#accounts)). The Board writes the file in one step, keeps the entries it does not know, and changes nothing while the file has a fault. A name that it adds gets the folder `accounts/claude-NAME` or `accounts/codex-NAME` beside the other files of `~/.secondhand`, so every fleet of this computer can use it. Hand makes `accounts/` and a new folder in it for you only (mode `0700`; on Windows they take the rights of the folder that `.secondhand` lies in: those of your profile, unless `SECONDHAND_HOME` or `HOME` names a place outside it). A folder that is there already in that place is used as it is, with its login. A folder `~/.claude-NAME` or `~/.codex-NAME` that you made earlier is neither used nor changed: to keep its login, write it into the file yourself under a name that is not listed yet.
 
@@ -73,6 +74,8 @@ hand attempt start --account work …               # one start
 ```
 
 A worker or a reader starts on `--account`, else on the account of the attempt it continues on the same harness (not on a [spare that is off](#turn-the-spare-off)), else on the project's choice, else on the fleet's, else on `default`. While the account of the last two is held at your share, a new start goes on the fleet's [spare account](#spare-account) instead, if you turned one on. `--account default` picks the harness's own login. A [supervisor](#the-supervisor) has its own rules. When the file lists an account for the harness, the start prints which one it used and why, as `account: work (project default)`.
+
+Hand refuses a start, a default or a sign-in on an account of a harness that it does not know. A later Hand can leave such a choice in the fleet: a worker or a supervisor of that harness then does not start on `default` instead. Update Hand, or clear the choice with `hand account default HARNESS --clear` (with `--project NAME` for a project's). `--continue` of a worker that ran on such an account is refused too.
 
 A start on a named account that cannot use it is refused, and never runs on another one: an unknown name, a missing folder, or a folder that is not signed in (`--anyway` starts that one). When the status cannot be read, it starts with a warning. `default` is the harness's own login, and Hand does not check its sign-in or folder.
 

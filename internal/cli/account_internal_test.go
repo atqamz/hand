@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/atqamz/hand/internal/harness"
+	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/transcript"
 )
 
@@ -46,6 +48,29 @@ func TestTranscriptsOfAnAccountAddedLaterAreFound(t *testing.T) {
 				t.Fatalf("Read = %+v, %v", got, err)
 			}
 		})
+	}
+}
+
+func TestNoStartOnAnAccountOfAHarnessThatThisHandDoesNotKnow(t *testing.T) {
+	t.Parallel()
+	ran := func(account string) state.Attempt { return state.Attempt{ID: 3, Harness: "omp", Account: account} }
+	cases := []struct {
+		name     string
+		defaults state.AccountDefaults
+		prev     state.Attempt
+		want     string
+	}{
+		{"nothing chosen", nil, ran(""), ""},
+		{"another harness's choice", state.AccountDefaults{{Harness: "claude", Name: "work"}}, state.Attempt{}, ""},
+		{"continued on one", nil, ran("work"), "a3 ran on omp (work) and this Hand does not know omp accounts"},
+		{"the fleet's", state.AccountDefaults{{Harness: "omp", Name: "work"}}, ran(""), "`hand account default omp --clear`"},
+		{"the project's default over the fleet's account", state.AccountDefaults{{Harness: "omp", Name: "work"}, {Project: "app", Harness: "omp", Name: "default"}}, state.Attempt{}, ""},
+	}
+	for _, c := range cases {
+		err := unknownChoice(c.defaults, "attempt start", "app", "omp", c.prev)
+		if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
 	}
 }
 

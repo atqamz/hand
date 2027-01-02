@@ -52,7 +52,7 @@ func cmdAccount(r *runner, args []string) error {
 	if err != nil {
 		return err
 	}
-	accounts, err := harness.LoadAccounts(r.env.Getenv)
+	accounts, skipped, err := harness.ReadAccounts(r.env.Getenv)
 	if err != nil {
 		return err
 	}
@@ -99,6 +99,13 @@ func cmdAccount(r *runner, args []string) error {
 	shares, fault := r.accountShares(&d)
 	help = append(help, shares...)
 	help = append(help, r.accountSpare(&d)...)
+	if len(skipped) > 0 {
+		them := "it"
+		if len(skipped) > 1 {
+			them = "them"
+		}
+		d.Field("skipped", strings.Join(skipped, ", ")+" (this Hand does not know "+them+")")
+	}
 	d.Help(help...)
 	if err := r.print(&d); err != nil {
 		return err

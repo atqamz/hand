@@ -225,7 +225,8 @@ func TestAPILoginsChoosesAnAccount(t *testing.T) {
 		{"an unlisted account", `{"harness":"claude","account":"gone"}`, 404, `no claude account "gone"`},
 		{"an unknown project", `{"harness":"claude","account":"work","project":"gone"}`, 404, "project gone"},
 		{"no account", `{"harness":"claude"}`, 400, "send one JSON object"},
-		{"another harness", `{"harness":"gemini","account":"work"}`, 400, "send one JSON object"},
+		{"no harness", `{"account":"work"}`, 400, "send one JSON object"},
+		{"a harness it does not know", `{"harness":"omp","account":"work"}`, 400, "this Hand does not know omp accounts"},
 		{"the spare", `{"harness":"claude","account":"side"}`, 409, "is the spare account of this fleet"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

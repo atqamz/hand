@@ -82,6 +82,9 @@ func AddAccount(getenv func(string) string, harness, name string) (Account, erro
 }
 
 func RemoveAccount(getenv func(string) string, harness, name string, before, after func(Account) error) error {
+	if err := UnknownAccounts(harness); err != nil {
+		return fmt.Errorf("%w: %v", state.ErrNotFound, err)
+	}
 	var removed Account
 	unnamed := func(a Account) error {
 		for _, h := range []string{"claude", "codex"} {
@@ -177,6 +180,9 @@ func HoldSignIn(getenv func(string) string, harness, name string) (a Account, re
 }
 
 func listedAccount(getenv func(string) string, harness, name string) (Account, error) {
+	if err := UnknownAccounts(harness); err != nil {
+		return Account{}, fmt.Errorf("%w: %v", state.ErrNotFound, err)
+	}
 	listed, err := LoadAccounts(getenv)
 	if err != nil {
 		return Account{}, err
@@ -284,11 +290,7 @@ func knownAccounts(raw []byte, home string) ([]Account, []accountsEntry, error) 
 	if err != nil {
 		return nil, nil, err
 	}
-	known, err := joinAccounts(slices.DeleteFunc(slices.Clone(top), func(e accountsEntry) bool { return accountVars[e.key] == "" }))
-	if err != nil {
-		return nil, nil, err
-	}
-	listed, err := parseAccounts(known, home)
+	listed, _, err := parseAccounts(raw, home)
 	return listed, top, err
 }
 

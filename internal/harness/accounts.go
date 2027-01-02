@@ -48,29 +48,41 @@ func AccountsPath(getenv func(string) string) (string, error) {
 	return filepath.Join(root, AccountsFile), nil
 }
 
+func UnknownAccounts(harness string) error {
+	if accountVars[harness] != "" {
+		return nil
+	}
+	return fmt.Errorf("this Hand does not know %s accounts", harness)
+}
+
 func LoadAccounts(getenv func(string) string) ([]Account, error) {
-	path, err := AccountsPath(getenv)
-	if err != nil {
-		return nil, nil
-	}
-	b, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	accounts, err := parseAccounts(b, getenv("HOME"))
-	if err != nil {
-		err = fmt.Errorf("%w: %s: %v", state.ErrInvalid, path, err)
-	}
+	accounts, _, err := ReadAccounts(getenv)
 	return accounts, err
 }
 
-func parseAccounts(b []byte, home string) (accounts []Account, first error) {
+func ReadAccounts(getenv func(string) string) (accounts []Account, skipped []string, err error) {
+	path, err := AccountsPath(getenv)
+	if err != nil {
+		return nil, nil, nil
+	}
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	accounts, skipped, err = parseAccounts(b, getenv("HOME"))
+	if err != nil {
+		err = fmt.Errorf("%w: %s: %v", state.ErrInvalid, path, err)
+	}
+	return accounts, skipped, err
+}
+
+func parseAccounts(b []byte, home string) (accounts []Account, skipped []string, first error) {
 	b = bytes.TrimPrefix(b, []byte("\ufeff"))
 	if !json.Valid(b) {
-		return nil, errors.New("not JSON")
+		return nil, nil, errors.New("not JSON")
 	}
 	bad := func(format string, args ...any) {
 		if first == nil {
@@ -79,20 +91,25 @@ func parseAccounts(b []byte, home string) (accounts []Account, first error) {
 	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	if t, _ := dec.Token(); t != json.Delim('{') {
-		return nil, errors.New(`want {"claude":{"NAME":"FOLDER"}}`)
+		return nil, nil, errors.New(`want {"claude":{"NAME":"FOLDER"}}`)
 	}
 	seen := map[string]bool{}
 	for dec.More() {
 		t, _ := dec.Token()
 		harness, _ := t.(string)
 		if accountVars[harness] == "" {
-			bad("%q is not claude or codex", harness)
+			switch {
+			case !state.ValidProjectName(harness):
+				bad("%q is not claude or codex", harness)
+			case !slices.Contains(skipped, harness):
+				skipped = append(skipped, harness)
+			}
 			_ = dec.Decode(new(json.RawMessage))
 			continue
 		}
 		if t, _ := dec.Token(); t != json.Delim('{') {
 			bad("%s wants names and folders", harness)
-			return accounts, first
+			return accounts, skipped, first
 		}
 		for dec.More() {
 			t, _ := dec.Token()
@@ -121,7 +138,7 @@ func parseAccounts(b []byte, home string) (accounts []Account, first error) {
 		}
 		_, _ = dec.Token()
 	}
-	return accounts, first
+	return accounts, skipped, first
 }
 
 func SameFolder(a, b string) bool {

@@ -480,8 +480,12 @@ func (b *Board) apiLoginDefault(w http.ResponseWriter, r *http.Request) {
 	if !b.apiAccountsControl(w, r, loginsWhat) || !b.apiObjectStrict(w, r, &in, want, true) {
 		return
 	}
-	if in.Account == nil || harness.AccountVar(in.Harness) == "" {
+	if in.Account == nil || in.Harness == "" {
 		b.apiFail(w, http.StatusBadRequest, "bad_request", want)
+		return
+	}
+	if err := harness.UnknownAccounts(in.Harness); err != nil {
+		b.apiFail(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
 	ctx, name := r.Context(), *in.Account
