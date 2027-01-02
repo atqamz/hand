@@ -21,6 +21,8 @@ type loginsState struct {
 	loaded   bool
 	manage   bool
 	machines bool
+	fills    bool
+	offer    *fillOffer
 	signsFar bool
 	far      map[string]*machineLogins
 	err      string
@@ -55,6 +57,7 @@ func (a *App) openLogins() {
 	a.resetLogins()
 	a.li.data, a.li.loaded, a.li.manage, a.si.focus = was.data, was.loaded, was.manage, a.si.now != nil
 	a.li.machines, a.li.far = was.machines, was.far
+	a.li.fills, a.li.offer = was.fills, was.offer
 	for _, far := range a.li.far {
 		far.fresh = false
 	}
@@ -87,6 +90,7 @@ func (a *App) loadLogins() {
 			if features != nil {
 				a.li.manage, a.si.can = slices.Contains(features, "accounts_manage"), slices.Contains(features, "account_sign_in")
 				a.li.machines, a.li.signsFar = slices.Contains(features, "runner_accounts"), slices.Contains(features, "runner_sign_in")
+				a.li.fills = slices.Contains(features, "account_fill")
 			}
 			if open != nil && open.Running && a.si.now == nil && a.si.gen == signInGen {
 				a.showSignIn(open)
@@ -307,14 +311,24 @@ func (a *App) loginRow(c *ui.Context, k kit.Colors, p palette, l Login, away boo
 				}
 				if a.li.manage && m.Item("Remove…").Disabled(busy).Chosen() {
 					delete(a.li.failed, key)
+					if a.li.offer != nil && a.li.offer.key == key {
+						a.li.offer = nil
+					}
 					a.li.removing, a.li.focus = key, loginKeep
 				}
 			})
 		})
 		if a.li.removing == key {
 			a.loginRemoval(c, k, p, key, l, away)
-		} else if why := a.li.failed[key]; why != "" {
+			return
+		}
+		if why := a.li.failed[key]; why != "" {
 			ui.Text(c, why).FontSize(kit.Meta.Size).TextColor(p.fail)
+		}
+		if o := a.li.offer; o != nil && o.key == key {
+			a.fillPanel(c, k, p, o)
+		} else {
+			a.lacksLine(c, k, p, l)
 		}
 	})
 }
