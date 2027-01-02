@@ -250,7 +250,7 @@ func TestMetaNamesTheVersionTheFeaturesAndTheSidecar(t *testing.T) {
 		t.Fatalf("meta = %d, %v:\n%s", rec.Code, err, rec.Body)
 	}
 	m := env.Data
-	if m.Version != "9.9.9-test" || !slices.IsSorted(m.Features) || !slices.Equal(m.Features, []string{"account_logins", "account_sign_in", "accounts", "accounts_manage", "alerts", "answer_attachments", "events", "fleets", "gc", "history", "host", "links", "mcp", "pair", "phone", "runner_accounts", "runner_sign_in", "secrets", "skills", "skills_manage", "skills_sync"}) {
+	if m.Version != "9.9.9-test" || !slices.IsSorted(m.Features) || !slices.Equal(m.Features, []string{"account_fill", "account_logins", "account_sign_in", "accounts", "accounts_manage", "alerts", "answer_attachments", "events", "fleets", "gc", "history", "host", "links", "mcp", "pair", "phone", "runner_accounts", "runner_sign_in", "secrets", "skills", "skills_manage", "skills_sync"}) {
 		t.Fatalf("meta = %+v", m)
 	}
 	if m.Host != "workstation" {

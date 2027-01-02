@@ -38,6 +38,7 @@ type APILogin struct {
 	Why      string        `json:"why,omitempty"`
 	Unlisted bool          `json:"unlisted,omitempty"`
 	Uses     []APILoginUse `json:"uses"`
+	Lacks    []string      `json:"lacks,omitempty"`
 }
 
 type APILoginUse struct {
@@ -277,6 +278,11 @@ func (b *Board) apiLoginsData(ctx context.Context, check bool) (APILogins, error
 		}
 	}
 	out.Accounts, out.Problem = listLogins(fleets, listed, listFault, states)
+	for i, row := range out.Accounts {
+		if row.Folder != "" {
+			out.Accounts[i].Lacks = harness.Lacks(b.o.Harness.Getenv, harness.Account{Harness: row.Harness, Name: row.Name, Folder: row.Folder})
+		}
+	}
 	return out, nil
 }
 

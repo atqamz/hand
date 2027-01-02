@@ -41,11 +41,25 @@ type Fill struct {
 	before      []byte
 }
 
-type FillFile struct{ Part, File, From, State, Why string }
+type FillFile struct {
+	Part  string `json:"part"`
+	File  string `json:"file"`
+	From  string `json:"from"`
+	State string `json:"state"`
+	Why   string `json:"why,omitempty"`
+}
 
-type FillRule struct{ Rule, State string }
+type FillRule struct {
+	Rule  string `json:"rule"`
+	State string `json:"state"`
+}
 
-type FillHook struct{ Event, Matcher, Command, State string }
+type FillHook struct {
+	Event   string `json:"event"`
+	Matcher string `json:"matcher"`
+	Command string `json:"command"`
+	State   string `json:"state"`
+}
 
 var instructionFiles = map[string][]string{"claude": {"CLAUDE.md"}, "codex": {"AGENTS.md", "AGENTS.override.md"}}
 
@@ -193,6 +207,33 @@ func (f *Fill) New() bool {
 
 func (f *Fill) Made() bool {
 	return slices.ContainsFunc(f.Files, func(r FillFile) bool { return r.State == FillMade })
+}
+
+func (f *Fill) Run(apply bool) (string, error) {
+	switch {
+	case len(f.Files) == 0:
+		return "nothing to take", nil
+	case !f.New():
+		return "nothing to add", nil
+	case !apply:
+		return "planned", nil
+	}
+	if err := f.Apply(); err != nil {
+		if f.Made() {
+			return "partly filled", err
+		}
+		return "not filled", err
+	}
+	return "filled", nil
+}
+
+func (f *Fill) ShownFiles() []FillFile {
+	out := make([]FillFile, len(f.Files))
+	for i, row := range f.Files {
+		from, _ := filepath.Rel(f.From, row.From)
+		out[i] = FillFile{row.Part, Shown(row.File), Shown(filepath.ToSlash(from)), row.State, Shown(row.Why)}
+	}
+	return out
 }
 
 func (f *Fill) Apply() error {
