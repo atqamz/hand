@@ -2251,7 +2251,7 @@ func (b *Board) apiDecodeCursor(fleet, cursor string) bool {
 }
 
 func (b *Board) apiStatusData(ctx context.Context) (APIStatus, error) {
-	projects, err := b.st.Projects(ctx)
+	projects, err := b.st.AllProjects(ctx)
 	if err != nil {
 		return APIStatus{}, err
 	}

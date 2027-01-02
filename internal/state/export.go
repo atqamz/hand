@@ -41,6 +41,7 @@ type exportTask struct {
 	UpdatedAt    string           `json:"updated_at"`
 	FinishedAt   string           `json:"finished_at"`
 	FormerTitles []string         `json:"former_titles"`
+	ProjectNames []string         `json:"project_names"`
 	Files        []exportTaskFile `json:"files"`
 }
 
@@ -249,7 +250,7 @@ func exportTasks(ctx context.Context, tx *sql.Tx, dir string) (int64, error) {
 	err = writeExportJSONL(dir, "tasks.jsonl", func(emit func(any) error) error {
 		rows, err := tx.QueryContext(ctx, `SELECT t.id, t.project, t.title, t.goal, t.status, t.created_at, t.updated_at,
 			CASE WHEN t.status IN ('done', 'abandoned') THEN COALESCE((SELECT max(e.at) FROM event e WHERE e.task_id = t.id AND e.kind IN ('task.done', 'task.abandoned')), t.updated_at) ELSE '' END,
-			COALESCE(t.parent_id, 0), t.former_titles
+			COALESCE(t.parent_id, 0), t.former_titles, t.project_names
 			FROM task t ORDER BY t.id`)
 		if err != nil {
 			return err
@@ -258,8 +259,8 @@ func exportTasks(ctx context.Context, tx *sql.Tx, dir string) (int64, error) {
 		for rows.Next() {
 			var id, parent int64
 			var rec exportTask
-			var former string
-			if err := rows.Scan(&id, &rec.Project, &rec.Title, &rec.Goal, &rec.Status, &rec.CreatedAt, &rec.UpdatedAt, &rec.FinishedAt, &parent, &former); err != nil {
+			var former, names string
+			if err := rows.Scan(&id, &rec.Project, &rec.Title, &rec.Goal, &rec.Status, &rec.CreatedAt, &rec.UpdatedAt, &rec.FinishedAt, &parent, &former, &names); err != nil {
 				return err
 			}
 			rec.Ref = TaskRef(id)
@@ -269,6 +270,10 @@ func exportTasks(ctx context.Context, tx *sql.Tx, dir string) (int64, error) {
 			rec.FormerTitles = []string{}
 			if former != "" {
 				rec.FormerTitles = strings.Split(former, "\n")
+			}
+			rec.ProjectNames = []string{}
+			if names != "" {
+				rec.ProjectNames = strings.Split(names, "\n")
 			}
 			rec.Files = files[id]
 			if rec.Files == nil {

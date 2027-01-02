@@ -173,7 +173,6 @@ class TaskSearchModel(
   private var generation = 0
 
   fun open() {
-    if (mutableState.value.supported == true && mutableState.value.projects.isNotEmpty()) return
     viewModelScope.launch { loadProjects() }
   }
 

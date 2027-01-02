@@ -17,6 +17,9 @@ import (
 var projectCommands = map[string]handler{
 	"add":     cmdProjectAdd,
 	"list":    cmdProjectList,
+	"move":    cmdProjectMove,
+	"restore": cmdProjectRestore,
+	"retire":  cmdProjectRetire,
 	"trust":   cmdProjectTrust,
 	"scripts": cmdProjectScripts,
 }

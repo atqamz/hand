@@ -83,6 +83,7 @@ type AttemptSpec struct {
 	ID        int64
 	StartBody func(Attempt) (string, error)
 	Started   *Order
+	Repo      string
 }
 
 type Attempt struct {
@@ -168,13 +169,19 @@ func (s *Store) AddAttempt(ctx context.Context, spec AttemptSpec, worktreeRoot s
 		return Attempt{}, fmt.Errorf("%w: a reader runs on this machine only, not on a runner", ErrInvalid)
 	}
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		var status string
-		err := tx.QueryRow(`SELECT status FROM task WHERE id = ?`, spec.TaskID).Scan(&status)
+		var status, project, repo, retired string
+		err := tx.QueryRow(`SELECT t.status, p.name, p.repo, p.retired_at FROM task t JOIN project p ON p.name = t.project WHERE t.id = ?`, spec.TaskID).Scan(&status, &project, &repo, &retired)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("%w: task %s", ErrNotFound, TaskRef(spec.TaskID))
 		}
 		if err != nil {
 			return err
+		}
+		if retired != "" {
+			return retiredRefusal(project)
+		}
+		if spec.Repo != "" && filepath.Clean(spec.Repo) != filepath.Clean(s.resolved(repo)) {
+			return fmt.Errorf("%w: project %s changed its folder during this start; run the command again", ErrConflict, project)
 		}
 		if status != StatusActive {
 			return fmt.Errorf("%w: task %s is %s; start it first", ErrConflict, TaskRef(spec.TaskID), status)

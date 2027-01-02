@@ -38,7 +38,7 @@ func limitAccount(account string) string {
 }
 
 func (s *Store) AccountDefaults(ctx context.Context) (AccountDefaults, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT project, harness, name FROM account_default ORDER BY project, harness`)
+	rows, err := s.db.QueryContext(ctx, s.readCompat(`SELECT project, harness, name FROM account_default WHERE project NOT IN (SELECT name FROM project WHERE retired_at != '') ORDER BY project, harness`))
 	if err != nil {
 		return nil, err
 	}

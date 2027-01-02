@@ -34,7 +34,7 @@ func ValidMCPDefault(set string) bool {
 
 func (s *Store) MCPDefaults(ctx context.Context) (MCPDefaults, error) {
 	var d MCPDefaults
-	rows, err := s.db.QueryContext(ctx, `SELECT f.mcp, p.name, p.mcp FROM fleet f LEFT JOIN project p ON p.mcp != '' ORDER BY p.name`)
+	rows, err := s.db.QueryContext(ctx, `SELECT f.mcp, p.name, p.mcp FROM fleet f LEFT JOIN project p ON p.mcp != '' AND p.retired_at = '' ORDER BY p.name`)
 	if err != nil {
 		return d, err
 	}

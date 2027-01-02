@@ -286,7 +286,7 @@ func recordedProjects(ctx context.Context, home string) ([]state.Project, error)
 		return nil, err
 	}
 	defer st.Close()
-	return st.Projects(ctx)
+	return st.AllProjects(ctx)
 }
 
 func (r *runner) refuseDirty(s fleet.Skills, name string) error {

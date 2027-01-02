@@ -40,7 +40,21 @@ func asOldSchema(t *testing.T, home string, version int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	undo := []string{`DROP TABLE report_file`}
+	undo := []string{
+		`ALTER TABLE project DROP COLUMN retired_at`,
+		`DROP TRIGGER task_fts_insert`,
+		`DROP TRIGGER task_fts_delete`,
+		`DROP TRIGGER task_fts_update`,
+		`DROP VIEW history_task`,
+		`ALTER TABLE task DROP COLUMN project_names`,
+		`CREATE VIEW history_task AS SELECT id, id AS task_id, created_at, rtrim(title || char(10) || former_titles, char(10)) AS body FROM task`,
+		`CREATE TRIGGER task_fts_insert AFTER INSERT ON task BEGIN SELECT 1; END`,
+		`CREATE TRIGGER task_fts_delete AFTER DELETE ON task BEGIN SELECT 1; END`,
+		`CREATE TRIGGER task_fts_update AFTER UPDATE ON task BEGIN SELECT 1; END`,
+	}
+	if version < 51 {
+		undo = append(undo, `DROP TABLE report_file`)
+	}
 	if version < 50 {
 		undo = append(undo, `ALTER TABLE attempt DROP COLUMN spare`)
 	}

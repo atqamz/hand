@@ -380,6 +380,7 @@ func (r *runner) warnLiveAttempts(ctx context.Context, st *state.Store) {
 }
 
 func (r *runner) launchWorker(ctx context.Context, st *state.Store, c luvus.Client, spec state.AttemptSpec, g gitcfg.Repo, start, exe string, folder string, compact int, noDisplay bool) (state.Attempt, error) {
+	spec.Repo = g.Dir
 	a, err := st.AddAttempt(ctx, spec, fleet.Worktrees(r.root, r.fleet.ID))
 	if err != nil {
 		return a, startedNothing(err)

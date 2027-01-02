@@ -298,7 +298,7 @@ A receipt carries no link, `task_id` or device. Delivery is reported as `fetched
 
 ### `Projects.data`
 
-`projects` is every registered project's name, in the order the Tasks filter lists them, which is the board's project order (`ORDER BY name`). The filter itself appears only when the fleet has more than one project; the list does not depend on whether a project has tasks today.
+`projects` is the name of every registered project that is not [retired](vocabulary.md#changing-a-project), in the order the Tasks filter lists them, which is the board's project order (`ORDER BY name`). The filter itself appears only when the fleet has more than one project; the list does not depend on whether a project has tasks today.
 
 ### Documents
 
