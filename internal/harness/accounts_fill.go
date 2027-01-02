@@ -23,6 +23,7 @@ const (
 	FillNew    = "new"
 	FillMade   = "made"
 	FillKept   = "kept"
+	FillLeft   = "left"
 	FillFailed = "failed"
 )
 
@@ -221,12 +222,7 @@ func (f *Fill) Apply() error {
 		f.Files[i].State, f.Files[i].Why = made(err)
 	}
 	if f.settings != nil {
-		path := filepath.Join(f.Account.Folder, "settings.json")
-		perm := fs.FileMode(0o600)
-		if info, err := os.Stat(path); err == nil {
-			perm = info.Mode().Perm()
-		}
-		state, why := made(fsx.WriteFile(path, perm, func(w io.Writer) error {
+		state, why := made(fsx.WriteFile(filepath.Join(f.Account.Folder, "settings.json"), 0o600, func(w io.Writer) error {
 			_, err := w.Write(f.settings)
 			return err
 		}))
@@ -354,11 +350,10 @@ func (f *Fill) planSettings(home string) error {
 		return err
 	}
 	target := filepath.Join(f.Account.Folder, "settings.json")
-	var theirs []accountsEntry
-	link := false
-	if info, err := os.Lstat(target); err == nil && info.Mode()&fs.ModeSymlink != 0 {
-		link = true
-	} else if theirs, err = readSettings(target); err != nil {
+	info, err := os.Lstat(target)
+	link := err == nil && info.Mode()&fs.ModeSymlink != 0
+	theirs, err := readSettings(target)
+	if err != nil && !link {
 		return err
 	}
 	m := settingsMerge{fill: f, mine: source, theirs: target, secrets: settingsSecrets(mine)}
@@ -397,8 +392,8 @@ func (f *Fill) planSettings(home string) error {
 				return m.fault(source, "permissions."+list.name)
 			}
 			rules := []string{rule}
-			if again := ruleFor(rule, home, f.Account.Folder); list.name == "deny" && again != rule {
-				rules = append(rules, again)
+			if list.name == "deny" {
+				rules = denyRules(rule, home, f.Account.Folder)
 			}
 			for _, rule := range rules {
 				if listed[rule] {
@@ -426,9 +421,13 @@ func (f *Fill) planSettings(home string) error {
 		}
 		merged = settingsSet(merged, "permissions", b)
 	}
-	events, added, err := m.hooks(mine, theirs)
-	if err != nil {
-		return err
+	var off, added bool
+	var events []accountsEntry
+	_ = json.Unmarshal(settingsValue(mine, "disableAllHooks"), &off)
+	if !off {
+		if events, added, err = m.hooks(mine, theirs); err != nil {
+			return err
+		}
 	}
 	if added {
 		b, err := joinAccounts(events)
@@ -438,17 +437,20 @@ func (f *Fill) planSettings(home string) error {
 		merged, changed = settingsSet(merged, "hooks", b), true
 	}
 	if attribution := settingsValue(mine, "attribution"); attribution != nil {
-		var compact bytes.Buffer
-		if err := json.Compact(&compact, attribution); err != nil {
+		var value any
+		if err := json.Unmarshal(attribution, &value); err != nil {
 			return err
 		}
-		f.Attribution = FillRule{m.shown(compact.String()), FillKept}
+		f.Attribution = FillRule{m.shown(string(settingsRaw(value))), FillKept}
 		if settingsValue(theirs, "attribution") == nil {
 			f.Attribution.State = FillNew
 			merged, changed = settingsSet(merged, "attribution", attribution), true
 		}
 	}
 	f.LeftOut = leftOut(mine)
+	if i := slices.Index(f.LeftOut, "disableAllHooks"); off && i >= 0 && settingsValue(mine, "hooks") != nil {
+		f.LeftOut[i] = "hooks (disableAllHooks is true in your settings)"
+	}
 	if len(f.Deny)+len(f.Ask)+len(f.Hooks) == 0 && f.Attribution.Rule == "" {
 		return nil
 	}
@@ -456,7 +458,10 @@ func (f *Fill) planSettings(home string) error {
 	switch {
 	case link:
 		row.Why = "it is a link, so Hand leaves it alone"
-		f.keep()
+		if changed {
+			row.State = FillLeft
+		}
+		f.leave()
 	case changed:
 		b, err := joinAccounts(merged)
 		if err != nil {
@@ -473,18 +478,21 @@ func (f *Fill) planSettings(home string) error {
 	return nil
 }
 
-func (f *Fill) keep() {
+func (f *Fill) leave() {
+	left := func(state *string) {
+		if *state == FillNew {
+			*state = FillLeft
+		}
+	}
 	for _, rows := range [][]FillRule{f.Deny, f.Ask} {
 		for i := range rows {
-			rows[i].State = FillKept
+			left(&rows[i].State)
 		}
 	}
 	for i := range f.Hooks {
-		f.Hooks[i].State = FillKept
+		left(&f.Hooks[i].State)
 	}
-	if f.Attribution.Rule != "" {
-		f.Attribution.State = FillKept
-	}
+	left(&f.Attribution.State)
 }
 
 type settingsMerge struct {
@@ -507,7 +515,10 @@ func (m settingsMerge) object(path string, entries []accountsEntry, key string) 
 
 func (m settingsMerge) shown(s string) string {
 	for _, secret := range m.secrets {
-		s = strings.ReplaceAll(s, secret, "[redacted:secret]")
+		quoted := settingsRaw(secret)
+		for _, form := range []string{secret, string(quoted[1 : len(quoted)-1])} {
+			s = strings.ReplaceAll(s, form, "[redacted:secret]")
+		}
 	}
 	return Shown(s)
 }
@@ -538,14 +549,23 @@ func (m settingsMerge) groups(path, event string, raw json.RawMessage) ([]hookGr
 	return out, list, nil
 }
 
-func hookCommand(raw json.RawMessage) (command, identity string) {
+func hookCommand(raw json.RawMessage) (shown, identity string) {
 	var hook map[string]any
 	_ = json.Unmarshal(raw, &hook)
-	if command, ok := hook["command"].(string); ok && (hook["type"] == "command" || hook["type"] == nil) {
-		return command, command
+	command, ok := hook["command"].(string)
+	if !ok || hook["type"] != "command" && hook["type"] != nil {
+		whole := string(settingsRaw(hook))
+		return whole, "\x00" + whole
 	}
-	whole := string(settingsRaw(hook))
-	return whole, "\x00" + whole
+	shown, parts := command, []any{command}
+	for _, key := range []string{"args", "if", "shell"} {
+		value, set := hook[key]
+		parts = append(parts, value)
+		if set {
+			shown += " " + key + "=" + string(settingsRaw(value))
+		}
+	}
+	return shown, string(settingsRaw(parts))
 }
 
 func (m settingsMerge) hooks(mine, theirs []accountsEntry) ([]accountsEntry, bool, error) {
@@ -584,7 +604,7 @@ func (m settingsMerge) hooks(mine, theirs []accountsEntry) ([]accountsEntry, boo
 					continue
 				}
 				listed[key] = true
-				row := FillHook{Shown(event.key), Shown(g.matcher), m.shown(command), FillKept}
+				row := FillHook{Shown(event.key), m.shown(g.matcher), m.shown(command), FillKept}
 				if !seen[key] {
 					row.State = FillNew
 					missing = append(missing, h)
@@ -605,15 +625,33 @@ func (m settingsMerge) hooks(mine, theirs []accountsEntry) ([]accountsEntry, boo
 	return have, changed, nil
 }
 
+func denyRules(rule, home, folder string) []string {
+	rules := []string{rule}
+	if tool, rest, ok := strings.Cut(rule, "(/"); ok && !strings.HasPrefix(rest, "/") && (tool == "Read" || tool == "Edit" || tool == "Write") {
+		rules = append(rules, tool+"(~/.claude/"+rest)
+	}
+	if again := ruleFor(rule, home, folder); again != rule {
+		rules = append(rules, again)
+	}
+	return rules
+}
+
+func rootPath(dir string) string {
+	if drive, rest, ok := strings.Cut(dir, ":"); ok && len(drive) == 1 {
+		dir = strings.ToLower(drive) + rest
+	}
+	return "//" + strings.TrimPrefix(dir, "/")
+}
+
 func ruleFor(rule, home, folder string) string {
 	own := filepath.ToSlash(filepath.Join(home, ".claude")) + "/"
 	to := filepath.ToSlash(folder) + "/"
-	tilde, dollar := "//"+strings.TrimPrefix(strings.Replace(to, ":", "", 1), "/"), to
+	tilde, dollar := rootPath(to), to
 	if rel, err := filepath.Rel(home, folder); err == nil && filepath.IsLocal(rel) {
 		under := filepath.ToSlash(rel) + "/"
 		tilde, dollar = "~/"+under, "$HOME/"+under
 	}
-	return strings.NewReplacer("~/.claude/", tilde, "$HOME/.claude/", dollar, own, to).Replace(rule)
+	return strings.NewReplacer("~/.claude/", tilde, "$HOME/.claude/", dollar, rootPath(own), rootPath(to), own, to).Replace(rule)
 }
 
 func settingsSecrets(mine []accountsEntry) []string {

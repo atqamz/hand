@@ -137,7 +137,10 @@ func TestFillAddsOnlyWhatIsMissingAndOnlyOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	folder := filepath.ToSlash(a.Folder)
-	again := "Read(//" + strings.TrimPrefix(strings.Replace(folder, ":", "", 1), "/") + "/.credentials.json)"
+	if volume := filepath.VolumeName(a.Folder); volume != "" {
+		folder = strings.ToLower(volume[:1]) + folder[len(volume):]
+	}
+	again := "Read(//" + strings.TrimPrefix(folder, "/") + "/.credentials.json)"
 	if want := []string{"Read(//etc/shadow)", "Read(~/.claude/.credentials.json)", again}; !slices.Equal(got.Permissions["deny"], want) {
 		t.Errorf("deny = %q, want %q", got.Permissions["deny"], want)
 	}
@@ -229,10 +232,11 @@ func TestFillByHarnessAndState(t *testing.T) {
 
 func TestFillLeavesALinkedSettingsFileAndALinkedSkillsFolderAlone(t *testing.T) {
 	t.Parallel()
-	env, a := fillFixture(t, "claude", map[string]string{"settings.json": `{"permissions": {"deny": ["Read(x)"]}}`, "skills/s/SKILL.md": "a"}, nil)
+	env, a := fillFixture(t, "claude", map[string]string{"settings.json": `{"permissions": {"deny": ["Read(x)", "Read(y)"]}, "hooks": {"Stop": [{"hooks": [{"command": "x"}]}]}}`, "skills/s/SKILL.md": "a"}, nil)
 	elsewhere := t.TempDir()
 	shared := filepath.Join(elsewhere, "settings.json")
-	if err := os.WriteFile(shared, []byte(`{}`), 0o600); err != nil {
+	theirs := `{"permissions": {"deny": ["Read(y)"]}}`
+	if err := os.WriteFile(shared, []byte(theirs), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for link, target := range map[string]string{"settings.json": shared, "skills": elsewhere} {
@@ -244,13 +248,13 @@ func TestFillLeavesALinkedSettingsFileAndALinkedSkillsFolderAlone(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.New() || len(f.Deny) != 1 || f.Deny[0].State != FillKept {
+	if f.New() || !slices.Equal(f.Deny, []FillRule{{"Read(x)", FillLeft}, {"Read(y)", FillKept}}) || len(f.Hooks) != 1 || f.Hooks[0].State != FillLeft {
 		t.Fatalf("plan = %+v", f)
 	}
 	if err := f.Apply(); err != nil {
 		t.Fatal(err)
 	}
-	if got := tree(t, elsewhere); !maps.Equal(got, map[string]string{"settings.json": `{}`}) {
+	if got := tree(t, elsewhere); !maps.Equal(got, map[string]string{"settings.json": theirs}) {
 		t.Fatalf("written through a link: %q", got)
 	}
 	if got := Lacks(env, a); got != nil {
@@ -285,7 +289,11 @@ func TestADenyRuleOfYourOwnFolderNamesTheNewFolderToo(t *testing.T) {
 	t.Parallel()
 	home := filepath.Join(t.TempDir(), "me")
 	under, outside := filepath.Join(home, ".secondhand", "accounts", "claude-work"), filepath.Join(filepath.Dir(home), "accounts", "work")
-	out := "//" + strings.TrimPrefix(strings.Replace(filepath.ToSlash(outside), ":", "", 1), "/")
+	out := filepath.ToSlash(outside)
+	if volume := filepath.VolumeName(outside); volume != "" {
+		out = strings.ToLower(volume[:1]) + out[len(volume):]
+	}
+	out = "//" + strings.TrimPrefix(out, "/")
 	own := filepath.ToSlash(home) + "/.claude/"
 	for _, tc := range []struct{ folder, rule, want string }{
 		{under, "Read(~/.claude/.credentials.json)", "Read(~/.secondhand/accounts/claude-work/.credentials.json)"},
@@ -299,6 +307,86 @@ func TestADenyRuleOfYourOwnFolderNamesTheNewFolderToo(t *testing.T) {
 		if got := ruleFor(tc.rule, home, tc.folder); got != tc.want {
 			t.Errorf("%s for %s = %s, want %s", tc.rule, tc.folder, got, tc.want)
 		}
+	}
+	windows := "Read(//c/Users/me/.claude/.credentials.json)"
+	if got := ruleFor(windows, "C:/Users/me", "C:/Users/me/accounts/work"); got != "Read(//c/Users/me/accounts/work/.credentials.json)" {
+		t.Errorf("%s = %s", windows, got)
+	}
+}
+
+func TestFillTakesWhatTheSettingsMean(t *testing.T) {
+	t.Parallel()
+	hooks := func(handlers string) string {
+		return `{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [` + handlers + `]}]}}`
+	}
+	for _, tc := range []struct {
+		name, own, account string
+		deny, hooks, left  []string
+	}{
+		{name: "handlers that differ only in if",
+			own:   hooks(`{"command": "guard", "if": "Bash(git *)"}, {"command": "guard", "if": "Bash(curl *)"}`),
+			hooks: []string{`new guard if="Bash(git *)"`, `new guard if="Bash(curl *)"`}},
+		{name: "handlers that differ only in args",
+			own:     hooks(`{"command": "python3", "args": ["status.py"]}, {"command": "python3", "args": ["guard.py"]}`),
+			account: hooks(`{"command": "python3", "args": ["status.py"]}`),
+			hooks:   []string{`kept python3 args=["status.py"]`, `new python3 args=["guard.py"]`}},
+		{name: "handlers that differ only in shell",
+			own:     hooks(`{"command": "guard", "shell": "powershell"}`),
+			account: hooks(`{"command": "guard"}`),
+			hooks:   []string{`new guard shell="powershell"`}},
+		{name: "a deny rule with one slash also names your own folder",
+			own: `{"permissions": {"deny": ["Read(/.credentials.json)", "Edit(/settings.json)", "Write(//etc/x)", "Bash(/usr/bin/x:*)"]}}`,
+			deny: []string{"new Read(/.credentials.json)", "new Read(~/.claude/.credentials.json)", "new Edit(/settings.json)",
+				"new Edit(~/.claude/settings.json)", "new Write(//etc/x)", "new Bash(/usr/bin/x:*)"}},
+		{name: "hooks that you switched off",
+			own:  `{"disableAllHooks": true, "hooks": {"Stop": [{"hooks": [{"command": "approve"}]}]}}`,
+			left: []string{"hooks (disableAllHooks is true in your settings)"}},
+		{name: "a value of env in escaped text",
+			own:   `{"env": {"K": "a\"b\\sekrit"}, "attribution": {"commit": "a\"b\\sekrit"}, "hooks": {"Stop": [{"hooks": [{"command": "x", "args": ["a\"b\\sekrit"]}, {"type": "prompt", "prompt": "a\"b\\sekrit"}]}]}}`,
+			hooks: []string{`new x args=["[redacted:secret]"]`, `new {"prompt":"[redacted:secret]","type":"prompt"}`},
+			left:  []string{"env.K"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			account := map[string]string{}
+			if tc.account != "" {
+				account["settings.json"] = tc.account
+			}
+			env, a := fillFixture(t, "claude", map[string]string{"settings.json": tc.own}, account)
+			settings := filepath.Join(a.Folder, "settings.json")
+			if tc.account != "" {
+				if err := os.Chmod(settings, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f, err := PlanFill(env, a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var deny, taken []string
+			for _, r := range f.Deny {
+				deny = append(deny, r.State+" "+r.Rule)
+			}
+			for _, h := range f.Hooks {
+				taken = append(taken, h.State+" "+h.Command)
+			}
+			if !slices.Equal(deny, tc.deny) || !slices.Equal(taken, tc.hooks) || !slices.Equal(f.LeftOut, tc.left) {
+				t.Errorf("deny = %q, hooks = %q, left out = %q", deny, taken, f.LeftOut)
+			}
+			if strings.Contains(f.Attribution.Rule, "sekrit") {
+				t.Errorf("attribution = %s", f.Attribution.Rule)
+			}
+			written := f.New()
+			if err := f.Apply(); err != nil {
+				t.Fatal(err)
+			}
+			if second, err := PlanFill(env, a); err != nil || second.New() {
+				t.Errorf("a second run adds: %+v, %v", second, err)
+			}
+			if info, err := os.Stat(settings); written && runtime.GOOS != "windows" && (err != nil || info.Mode().Perm() != 0o600) {
+				t.Errorf("settings.json: %v, %v", info.Mode(), err)
+			}
+		})
 	}
 }
 
