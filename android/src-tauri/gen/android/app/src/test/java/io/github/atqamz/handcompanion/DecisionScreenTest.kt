@@ -4,7 +4,9 @@ import android.view.View
 import androidx.compose.ui.platform.LocalView
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
+import com.android.resources.ScreenOrientation
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -73,6 +75,29 @@ private val multiAnswered =
     message = "d12 is already answered."
   )
 
+private val refunds =
+  listOf(
+    ChoiceOption("1", "Refund all 38 now", "31 cards go back today; for the 7 bank transfers you upload a file", "1. Refund all 38 now", recommended = true),
+    ChoiceOption("2", "Cards now, bank transfers on Monday", "nothing to do for you today; 7 people wait 4 more days", "2. Cards now, bank transfers on Monday"),
+    ChoiceOption("3", "Wait until people ask", "nothing goes out; the provider can open a dispute after 10 days", "3. Wait until people ask")
+  )
+
+private val question =
+  DecisionState(
+    DecisionDetail(
+      DecisionInfo("open", "How do we pay back the 38 double-charged bookings?", createdAt = "2026-11-11T11:40:00Z"),
+      DecisionTask("t209", "Stop the double charge at checkout"),
+      "Last night between 02:10 and 02:55 the payment page charged 38 bookings twice.\n\n" +
+        "The provider confirms 31 card payments and 7 bank transfers, EUR 2,914.60 in total. The page is fixed " +
+        "and has a test now. Support has had four messages so far, all of them polite. Refunding the cards costs " +
+        "no fee; the transfers cost EUR 412 if the bank treats them as urgent.\n\n" +
+        "**A refund cannot be undone.** Whatever you choose, I do a dry run first and show you the list with " +
+        "names and amounts.\n\n" +
+        refunds.joinToString("\n") { "${it.key}. ${it.label} - ${it.note}" },
+      refunds
+    )
+  )
+
 private val needs =
   FleetState(
     name = "atlas",
@@ -118,6 +143,45 @@ class DecisionRouteTest {
     assertEquals(listOf<ThreadTarget>(ThreadTarget.Task("t40")), opened)
     assertEquals(emptyList<String>(), small)
   }
+
+  @Test
+  fun theWarningStandsBeforeTheChoicesAndTheFoldSaysItsState() {
+    val fold = "52 more words, EUR 2,914.60, EUR 412"
+    val states = mutableListOf<String?>()
+    var frame = 0
+    var warningFirst = false
+    var off = false
+    var opened = false
+    var small = emptyList<String>()
+    lateinit var view: View
+    frames.onFrame = {
+      val taps = Taps(view)
+      when (frame++) {
+        1 -> {
+          warningFirst = taps.visible("A refund cannot be undone.").bottom <= taps.visible("Refund all 38 now").top
+          off = taps.disabled("Pick one")
+          small = taps.undersized().filter { fold in it }
+          states += taps.state(fold)
+          taps.tap(fold)
+        }
+        4 -> {
+          states += taps.state(fold)
+          opened = taps.labels().any { it.startsWith("The provider confirms") }
+        }
+      }
+    }
+    paparazzi.gif(start = 0L, end = 600L, fps = 10) {
+      HandTheme(false) {
+        view = LocalView.current
+        DecisionScreen("d12", question, {}, {}, {}, {}, {})
+      }
+    }
+    assertEquals(listOf<String?>("Collapsed", "Expanded"), states)
+    assertTrue(warningFirst)
+    assertTrue(off)
+    assertTrue(opened)
+    assertEquals(emptyList<String>(), small)
+  }
 }
 
 class DecisionScreenTest {
@@ -129,11 +193,11 @@ class DecisionScreenTest {
       HandTheme(dark) { DecisionScreen("d12", state, {}, {}, {}, {}, {}, pictures = pictures) }
     }
 
-  private fun inPlace(dark: Boolean) =
+  private fun inPlace(dark: Boolean, state: DecisionState = recommended) =
     paparazzi.snapshot {
       HandTheme(dark) {
         FleetScreen("f000000000003", needs, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> }, {}, {}, chat = {}) {
-          ChoiceForm("d12", recommended, {}, {}, {}, {}) {}
+          ChoiceForm("d12", state, {}, {}, {}, {}) {}
         }
       }
     }
@@ -169,4 +233,25 @@ class DecisionScreenTest {
   @Test fun needsInPlaceLight() = inPlace(false)
 
   @Test fun needsInPlaceDark() = inPlace(true)
+
+  @Test fun questionLight() = screen(false, question)
+
+  @Test fun questionDark() = screen(true, question)
+
+  @Test fun questionInNeedsLight() = inPlace(false, question)
+
+  @Test
+  fun questionLargestFontLight() {
+    paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.PIXEL_5.copy(screenHeight = 4600, fontScale = 2f))
+    screen(false, question)
+  }
+
+  @Test
+  fun questionLandscapeLight() {
+    paparazzi.unsafeUpdateConfig(
+      deviceConfig =
+        DeviceConfig.PIXEL_5.copy(screenWidth = 2340, screenHeight = 1700, orientation = ScreenOrientation.LANDSCAPE)
+    )
+    screen(false, question)
+  }
 }

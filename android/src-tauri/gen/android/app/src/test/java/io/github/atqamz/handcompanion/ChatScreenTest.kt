@@ -4,6 +4,8 @@ import android.view.View
 import android.view.ViewGroup
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
+import com.android.resources.Density
+import com.android.resources.ScreenOrientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListState
@@ -195,6 +197,31 @@ private val unreachableHead =
   )
 private val armedHead = chatHead(runningSupervisor, "working", stopArmed = true)
 
+private val bubbles =
+  listOf(
+    TimelineEntry(role = "supervisor", at = at(50), no = 44, ref = "s1", text = "Done."),
+    TimelineEntry(role = "operator", at = at(40), input = 9, delivery = "delivered", delivered = at(40), text = "Yes."),
+    TimelineEntry(
+      role = "supervisor",
+      at = at(30),
+      no = 43,
+      ref = "s1",
+      model = "sonnet low",
+      text =
+        "The payment page is fixed and has a test now. I listed the 38 bookings that were charged twice, " +
+          "with names and amounts, and nothing is refunded until you say so.\n\n" +
+          "| Kind | Count | Sum |\n|---|---|---|\n| card | 31 | EUR 2,502.60 |\n| transfer | 7 | EUR 412 |"
+    ),
+    TimelineEntry(
+      role = "operator",
+      at = at(20),
+      input = 8,
+      delivery = "delivered",
+      delivered = at(20),
+      text = "Please check every booking from last night and tell me which of them were charged twice, before anyone writes to us."
+    )
+  )
+
 class ChatScreenTest {
   @get:Rule
   val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5.copy(screenHeight = 3200))
@@ -232,6 +259,29 @@ class ChatScreenTest {
     }
 
   @Test fun conversationLight() = shot(false, pageState())
+
+  private fun bubbles(dark: Boolean, config: DeviceConfig) {
+    paparazzi.unsafeUpdateConfig(deviceConfig = config)
+    shot(dark, pageState(bubbles, working = null))
+  }
+
+  @Test fun bubblesLight() = bubbles(false, DeviceConfig.PIXEL_5)
+
+  @Test fun bubblesDark() = bubbles(true, DeviceConfig.PIXEL_5)
+
+  @Test
+  fun bubblesLargestFontLight() = bubbles(false, DeviceConfig.PIXEL_5.copy(screenHeight = 3600, fontScale = 2f))
+
+  @Test
+  fun bubblesLandscapeLight() =
+    bubbles(false, DeviceConfig.PIXEL_5.copy(screenWidth = 2340, screenHeight = 1080, orientation = ScreenOrientation.LANDSCAPE))
+
+  @Test
+  fun bubblesTabletLight() =
+    bubbles(
+      false,
+      DeviceConfig.PIXEL_5.copy(screenWidth = 1600, screenHeight = 2560, xdpi = 320, ydpi = 320, density = Density.XHIGH)
+    )
 
   @Test fun searchButtonLight() = shot(false, pageState().copy(history = true))
 

@@ -106,7 +106,7 @@ class PageReportsTest {
     val line = "go test -race ./internal/board/... ./internal/state/... ./internal/cli/..."
     val (code, button) =
       read({ visible(line) to visible("Copy code") }) {
-        MarkdownBody(markdown("```\n$line\n```"), FLEET) {}
+        MarkdownBody(markdown("```\n$line\n```"), FLEET, {})
       }
     assertTrue("$code $button", code.right <= button.left)
   }

@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
@@ -65,11 +66,13 @@ internal fun LazyListScope.markdown(
 internal fun MarkdownBody(
   blocks: List<MdBlock>,
   fleet: String,
-  onTarget: (ThreadTarget) -> Unit
+  onTarget: (ThreadTarget) -> Unit,
+  pictureWidth: Dp = Dp.Unspecified
 ) {
   Column(Modifier.fillMaxWidth()) {
     blocks.forEach { block ->
-      Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+      val width = if (block is MdPictures) Modifier.widthIn(max = pictureWidth) else Modifier
+      Column(width.fillMaxWidth().padding(bottom = 10.dp)) {
         MarkdownBlock(block, fleet, onTarget)
       }
     }

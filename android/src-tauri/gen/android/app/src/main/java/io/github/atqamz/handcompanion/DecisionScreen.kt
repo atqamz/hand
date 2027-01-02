@@ -29,16 +29,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 
@@ -144,6 +152,70 @@ private fun Answered(detail: DecisionDetail) {
 }
 
 @Composable
+private fun Explanation(
+  ref: String,
+  body: String,
+  answered: Boolean,
+  fleet: String,
+  onTarget: (ThreadTarget) -> Unit
+) {
+  val question =
+    remember(body, answered) { if (answered) Question(markdownWithPictures(body)) else splitQuestion(body) }
+  var opened by rememberSaveable(fleet, ref) { mutableStateOf(false) }
+  MaterialTheme(typography = type.copy(bodyMedium = type.bodyLarge)) {
+    Column {
+      if (question.lead.isNotEmpty()) {
+        MarkdownBody(question.lead, fleet, onTarget)
+        if (question.rest.isNotEmpty()) Fold(question, opened, fleet, onTarget) { opened = !opened }
+        if (question.warning.isNotEmpty()) Warning(question.warning, fleet, onTarget)
+      } else {
+        if (question.warning.isNotEmpty()) Warning(question.warning, fleet, onTarget)
+        if (question.rest.isNotEmpty()) Fold(question, opened, fleet, onTarget) { opened = !opened }
+      }
+      if (question.pictures.isNotEmpty()) MarkdownBody(question.pictures, fleet, onTarget)
+    }
+  }
+}
+
+@Composable
+private fun Fold(
+  question: Question,
+  opened: Boolean,
+  fleet: String,
+  onTarget: (ThreadTarget) -> Unit,
+  onToggle: () -> Unit
+) {
+  val accent = LocalHand.current.ink(Tone.Accent)
+  Row(
+    Modifier.fillMaxWidth()
+      .clickable(role = Role.Button, onClick = onToggle)
+      .semantics { stateDescription = if (opened) "Expanded" else "Collapsed" }
+      .heightIn(min = 48.dp)
+      .padding(vertical = 4.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp)
+  ) {
+    Text(question.foldLabel, Modifier.weight(1f, fill = false), color = accent, style = type.titleMedium)
+    Icon(HandIcons.Chevron, null, Modifier.size(16.dp).rotate(if (opened) 180f else 0f), accent)
+  }
+  if (opened) MarkdownBody(question.rest, fleet, onTarget)
+}
+
+@Composable
+private fun Warning(blocks: List<MdBlock>, fleet: String, onTarget: (ThreadTarget) -> Unit) {
+  val hand = LocalHand.current
+  Row(
+    Modifier.fillMaxWidth()
+      .background(hand.fill(Tone.Wait), MaterialTheme.shapes.large)
+      .padding(12.dp, 12.dp, 12.dp, 2.dp),
+    horizontalArrangement = Arrangement.spacedBy(10.dp)
+  ) {
+    Icon(HandIcons.Warning, "Warning", Modifier.size(20.dp), hand.ink(Tone.Wait))
+    Box(Modifier.weight(1f)) { MarkdownBody(blocks, fleet, onTarget) }
+  }
+}
+
+@Composable
 fun ChoiceForm(
   ref: String,
   state: DecisionState,
@@ -163,6 +235,7 @@ fun ChoiceForm(
     detail == null -> if (state.failed) BandView(Band("Could not read $ref."), onRetry)
     else ->
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Explanation(ref, prose(detail.body, detail.options), state.answered, fleet, onTarget)
         detail.decision.pr?.let { MergeApproval(it) }
         val multi = detail.decision.multi
         if (state.answered) {
@@ -180,9 +253,6 @@ fun ChoiceForm(
         } else {
           val checked = if (multi) state.picks.toSet() else setOfNotNull(state.picked)
           Options(detail.options, checked, multi, false, onPick, fleet, onTarget)
-          val other =
-            if (multi) detail.options.any { it.key in state.picks && it.other }
-            else detail.options.firstOrNull { it.key == state.picked }?.other == true
           OutlinedTextField(
             state.note,
             onNote,
@@ -191,7 +261,7 @@ fun ChoiceForm(
             placeholder = {
               Text(
                 when {
-                  other -> "Write your answer"
+                  state.other -> "Write your answer"
                   detail.options.isEmpty() -> "Your answer"
                   else -> "Add a note (optional)"
                 }
@@ -212,10 +282,10 @@ fun ChoiceForm(
             Button(
               onSend,
               Modifier.weight(1f).heightIn(min = 48.dp),
-              enabled = !state.sending,
+              enabled = !state.sending && state.ready,
               shape = MaterialTheme.shapes.medium
             ) {
-              Text(if (state.sending) "Sending…" else "Send answer")
+              Text(state.sendLabel, textAlign = TextAlign.Center)
             }
             onOpen?.let { Action("Open $ref", it, Modifier.height(48.dp)) }
           }
@@ -253,10 +323,6 @@ fun DecisionScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
           Chip(info.status, if (info.status == "open") Tone.Wait else Tone.Neutral, 24)
           info.createdAt?.let(::localTime)?.let { Meta(it) }
-        }
-        pictureSegments(prose(detail.body, detail.options)).forEach {
-          if (it.pictures.isEmpty()) Text(it.text, style = type.bodyLarge)
-          else PictureRow(fleet, it.pictures, onTarget)
         }
         Row(
           Modifier.fillMaxWidth()
