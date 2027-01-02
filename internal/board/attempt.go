@@ -3,14 +3,18 @@ package board
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/transcript"
+	"github.com/atqamz/hand/internal/vault"
 )
 
 func attemptState(a state.Attempt, done map[int64]bool) string {
@@ -147,11 +151,148 @@ func (b *Board) workerDoing(ctx context.Context, a state.Attempt) *workerDoing {
 	if err != nil {
 		return nil
 	}
-	text := clipDoing(e.Text)
+	hide, err := b.hiding(ctx, a)
+	if err != nil {
+		return nil
+	}
+	text := clipDoing(hide(e.Text))
 	if text == "" {
 		return nil
 	}
 	return &workerDoing{Text: text, At: e.At}
+}
+
+const (
+	turnHidden = 8 << 10
+	turnText   = 4000
+	turnTool   = 200
+	hiddenNote = "A stored secret of this fleet cannot be read, so Hand cannot hide it in this conversation and does not show it. Remove that secret or give it a new value."
+)
+
+func (b *Board) hiding(ctx context.Context, a state.Attempt) (func(string) string, error) {
+	v, err := vault.On(ctx, b.st, b.o.Root)
+	if err != nil {
+		return nil, err
+	}
+	values, err := v.EveryValue(ctx)
+	if err != nil {
+		return nil, err
+	}
+	folders := []folder{{a.Worktree, "."}}
+	if b.o.Harness.Getenv != nil {
+		for _, name := range []string{"HOME", "USERPROFILE"} {
+			home := b.o.Harness.Getenv(name)
+			folders = append(folders, folder{home, "~"})
+			if real, err := filepath.EvalSymlinks(home); err == nil {
+				folders = append(folders, folder{real, "~"})
+			}
+		}
+	}
+	hide := func(text string) string {
+		long := len(text) > turnHidden
+		if long {
+			text = strings.ToValidUTF8(text[:turnHidden], "")
+		}
+		text = vault.Hide(text, values)
+		if long && len(text) <= turnText {
+			return "This message is too long to show."
+		}
+		for _, f := range folders {
+			text = f.shorten(text)
+		}
+		return text
+	}
+	return b.hidden.of(a.ID, sha256.Sum256(fmt.Appendf(nil, "%q %q", values, folders)), hide), nil
+}
+
+type hiddenTexts struct {
+	mu sync.Mutex
+	by map[int64]hiddenOf
+}
+
+type hiddenOf struct {
+	under [sha256.Size]byte
+	texts map[string]string
+}
+
+const (
+	hiddenAttempts = 16
+	hiddenKept     = 4 * historyLimit
+)
+
+func (h *hiddenTexts) of(attempt int64, under [sha256.Size]byte, hide func(string) string) func(string) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.by == nil || len(h.by) > hiddenAttempts {
+		h.by = map[int64]hiddenOf{}
+	}
+	held := h.by[attempt]
+	if held.under != under || len(held.texts) > hiddenKept {
+		held = hiddenOf{under, map[string]string{}}
+		h.by[attempt] = held
+	}
+	return func(text string) string {
+		h.mu.Lock()
+		out, ok := held.texts[text]
+		h.mu.Unlock()
+		if !ok {
+			out = hide(text)
+			h.mu.Lock()
+			held.texts[text] = out
+			h.mu.Unlock()
+		}
+		return out
+	}
+}
+
+type folder struct{ path, short string }
+
+func (f folder) shorten(text string) string {
+	path := strings.TrimRight(f.path, `/\`)
+	if len(path) < 2 {
+		return text
+	}
+	for _, path := range slices.Compact([]string{path, filepath.ToSlash(path)}) {
+		var out strings.Builder
+		for {
+			i := strings.Index(text, path)
+			if i < 0 {
+				break
+			}
+			end := i + len(path)
+			out.WriteString(text[:i])
+			if inName(text[:i], -1) || inName(text[end:], 0) {
+				out.WriteString(path)
+			} else {
+				out.WriteString(f.short)
+			}
+			text = text[end:]
+		}
+		text = out.String() + text
+	}
+	return text
+}
+
+func inName(text string, at int) bool {
+	if text == "" {
+		return false
+	}
+	if at < 0 {
+		at = len(text) - 1
+	}
+	c := text[at]
+	return c == '_' || c == '-' || c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= 0x80
+}
+
+func cutTurn(text, role string) string {
+	limit := turnText
+	if role == "tool" {
+		limit, text = turnTool, strings.Join(strings.Fields(text), " ")
+	}
+	if len(text) <= limit {
+		return text
+	}
+	return strings.ToValidUTF8(text[:limit], "") + "…"
 }
 
 func (b *Board) workerTurns(ctx context.Context, a state.Attempt) workerView {
@@ -173,7 +314,15 @@ func (b *Board) workerTurns(ctx context.Context, a state.Attempt) workerView {
 	if n := len(entries) - historyLimit; n > 0 {
 		entries, v.More = entries[n:], true
 	}
-	v.Turns = entries
+	hide, err := b.hiding(ctx, a)
+	if err != nil {
+		v.Note, v.More = hiddenNote, false
+		return v
+	}
+	for _, e := range entries {
+		e.Text = cutTurn(hide(e.Text), e.Role)
+		v.Turns = append(v.Turns, e)
+	}
 	st := b.o.Transcript.Status(a.Harness, id)
 	v.Answered = st.Model
 	if st.Model != "" && st.Selected != "" && !strings.EqualFold(st.Selected, "auto") && st.Selected != st.Model {

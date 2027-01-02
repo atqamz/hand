@@ -106,6 +106,7 @@ type Board struct {
 	gcBusy     sync.Mutex
 	filesMu    sync.Mutex
 	artifacts  artifactCache
+	hidden     hiddenTexts
 	links      linkSet
 	versions   shared[versionRead]
 	screenSums shared[uint64]

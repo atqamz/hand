@@ -186,6 +186,47 @@ func Literal(text string, values []string) bool {
 	return redact.Text(text) != text || Holds(text, values)
 }
 
+func Hide(text string, values []string) string {
+	text = redact.Split(secret.Mask(text, values), func(joined string, _ []int) [][]int {
+		var out [][]int
+		for _, v := range values {
+			v = strings.Join(strings.Fields(v), " ")
+			if len(v) < 8 {
+				continue
+			}
+			for from := 0; ; {
+				i := strings.Index(joined[from:], v)
+				if i < 0 {
+					break
+				}
+				out = append(out, []int{from + i, from + i + len(v), from + i})
+				from += i + len(v)
+			}
+		}
+		return out
+	})
+	return redact.Lines(text)
+}
+
+func (v *Vault) EveryValue(ctx context.Context) ([]string, error) {
+	secrets, err := v.st.Secrets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, s := range secrets {
+		if s.Value == nil {
+			continue
+		}
+		value, err := v.Open(s.Name, s.Value)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, value)
+	}
+	return out, nil
+}
+
 func Unprintable(c rune) bool { return !unicode.IsPrint(c) }
 
 func OneShortLine(s string) bool {
