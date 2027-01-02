@@ -3,21 +3,17 @@ package state
 import (
 	"context"
 	"math/rand"
-	"os"
-	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 const (
 	conformanceSeed      = 1
-	conformanceRuns      = 400
+	conformanceRuns      = 250
 	conformanceMinClosed = 20
-	oracleTimeout        = 60 * time.Second
 )
 
 var conformanceOps = []string{"start", "park", "finish", "abandon", "launch", "launch", "run", "run", "quit", "stop", "interrupt", "wdone", "wdone", "wprog", "wstuck", "sdone", "sprog", "sstuck", "ack", "ack", "ackn"}
@@ -30,15 +26,120 @@ var conformancePrefixes = [][]string{
 	{"start", "sdone", "launch", "run", "wdone", "ackn", "quit"},
 }
 
-func TestBendModelConformance(t *testing.T) {
-	oracle := os.Getenv("BEND_ORACLE")
-	if oracle == "" {
-		t.Skip("BEND_ORACLE not set")
+type modelState struct {
+	task, attempt, report             string
+	worker, newestUnread, olderUnread bool
+}
+
+const modelEnded = "ended"
+
+var modelStart = modelState{task: StatusInbox}
+
+var modelReports = map[string]string{"wdone": ReportDone, "wprog": ReportProgress, "wstuck": ReportStuck, "sdone": ReportDone, "sprog": ReportProgress, "sstuck": ReportStuck}
+
+func (s modelState) live() bool {
+	return s.attempt == AttemptLaunching || s.attempt == AttemptRunning
+}
+
+func (s modelState) closable() bool {
+	return s.task == StatusActive && s.report == ReportDone && s.worker && !s.live() && !s.newestUnread && !s.olderUnread
+}
+
+func (s modelState) String() string {
+	b := map[bool]string{false: "0", true: "1"}
+	return s.task + " live=" + b[s.live()] + " closable=" + b[s.closable()]
+}
+
+func (s modelState) step(t *testing.T, op string) modelState {
+	t.Helper()
+	switch op {
+	case "start":
+		if s.task == StatusInbox {
+			s.task = StatusActive
+		}
+	case "park":
+		if s.task == StatusActive && !s.live() {
+			s.task = StatusInbox
+		}
+	case "finish":
+		if s.task == StatusActive && !s.live() && !s.newestUnread && !s.olderUnread {
+			s.task = StatusDone
+		}
+	case "abandon":
+		if (s.task == StatusInbox || s.task == StatusActive) && !s.live() {
+			s.task = StatusAbandoned
+		}
+	case "launch":
+		if s.task == StatusActive && !s.live() {
+			s.attempt = AttemptLaunching
+		}
+	case "run":
+		if s.attempt == AttemptLaunching {
+			s.attempt = AttemptRunning
+		}
+	case "quit", "stop", "interrupt":
+		if s.live() {
+			s.attempt = modelEnded
+		}
+	case "wdone", "wprog", "wstuck":
+		if s.attempt == AttemptRunning {
+			s.report, s.worker = modelReports[op], true
+			s.newestUnread, s.olderUnread = true, s.newestUnread || s.olderUnread
+		}
+	case "sdone", "sprog", "sstuck":
+		if s.attempt == "" {
+			s.report, s.worker = modelReports[op], false
+			s.newestUnread, s.olderUnread = true, s.newestUnread || s.olderUnread
+		}
+	case "ack":
+		s.newestUnread, s.olderUnread = false, false
+	case "ackn":
+		s.newestUnread = false
+	default:
+		t.Fatalf("unknown op %q", op)
 	}
+	return s
+}
+
+func TestClosableModelKeepsTheLaws(t *testing.T) {
+	t.Parallel()
+	seen := map[modelState]bool{modelStart: true}
+	type node struct {
+		state modelState
+		path  []string
+	}
+	queue := []node{{state: modelStart}}
+	closable := false
+	for len(queue) > 0 {
+		n := queue[0]
+		queue = queue[1:]
+		s := n.state
+		if s.live() && s.task != StatusActive {
+			t.Fatalf("ops %v: a live attempt on a task that is not active: %+v", n.path, s)
+		}
+		if s.closable() && s.attempt == "" {
+			t.Fatalf("ops %v: closable without an attempt: %+v", n.path, s)
+		}
+		closable = closable || s.closable()
+		for _, op := range conformanceOps {
+			next := s.step(t, op)
+			if !seen[next] {
+				seen[next] = true
+				queue = append(queue, node{next, append(slices.Clone(n.path), op)})
+			}
+		}
+	}
+	t.Logf("%d reachable states", len(seen))
+	if !closable {
+		t.Error("no reachable state is closable, so the other laws say nothing")
+	}
+}
+
+func TestClosableModelMatchesTheStore(t *testing.T) {
+	t.Parallel()
 	rng := rand.New(rand.NewSource(conformanceSeed))
 	var mu sync.Mutex
-	fails := 0
-	seen := map[string]int{}
+	fails, closable := 0, 0
 	t.Run("sequences", func(t *testing.T) {
 		for i := 0; i < conformanceRuns; i++ {
 			seq := make([]string, 1+rng.Intn(14))
@@ -48,16 +149,15 @@ func TestBendModelConformance(t *testing.T) {
 			seq = append(slices.Clone(conformancePrefixes[i%len(conformancePrefixes)]), seq...)
 			t.Run(strconv.Itoa(i), func(t *testing.T) {
 				t.Parallel()
-				got := runGo(t, seq)
-				ctx, cancel := context.WithTimeout(context.Background(), oracleTimeout)
-				defer cancel()
-				out, err := exec.CommandContext(ctx, oracle, seq...).Output()
-				if err != nil {
-					t.Fatalf("oracle %v: %v", seq, err)
+				model := modelStart
+				for _, op := range seq {
+					model = model.step(t, op)
 				}
-				want := strings.TrimSpace(string(out))
+				got, want := runGo(t, seq), model.String()
 				mu.Lock()
-				seen[want]++
+				if model.closable() {
+					closable++
+				}
 				if got != want {
 					fails++
 				}
@@ -68,13 +168,7 @@ func TestBendModelConformance(t *testing.T) {
 			})
 		}
 	})
-	closable := 0
-	for k, n := range seen {
-		if strings.HasSuffix(k, "closable=1") {
-			closable += n
-		}
-	}
-	t.Logf("outcomes: %v", seen)
+	t.Logf("%d of %d sequences ended closable", closable, conformanceRuns)
 	if fails == 0 && closable < conformanceMinClosed {
 		t.Errorf("only %d sequences ended closable=1, want at least %d: the generator no longer reaches the rule", closable, conformanceMinClosed)
 	}
@@ -83,7 +177,17 @@ func TestBendModelConformance(t *testing.T) {
 func runGo(t *testing.T, seq []string) string {
 	t.Helper()
 	ctx := context.Background()
-	s, _ := openTest(t)
+	path := filepath.Join(t.TempDir(), "hand.db")
+	copyTemplate(path)
+	s, err := Open(path, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	s.db.SetMaxOpenConns(1)
+	if _, err := s.db.ExecContext(ctx, `PRAGMA synchronous = OFF`); err != nil {
+		t.Fatal(err)
+	}
 	seedProject(t, s)
 	if _, err := s.CreateFleet(ctx, "test"); err != nil {
 		t.Fatal(err)

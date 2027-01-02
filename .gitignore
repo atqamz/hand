@@ -38,8 +38,6 @@
 !/android/**
 !/packaging/
 !/packaging/**
-!/laws/
-!/laws/**
 !/.github/
 !/.github/**
 
