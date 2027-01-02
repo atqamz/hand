@@ -131,7 +131,7 @@ func (a *App) signInHead(c *ui.Context, k kit.Colors, p palette) {
 	case now.SignedIn:
 		sign, tone, word = kit.SignDone, k.Pass, "signed in"
 	case !now.Running:
-		sign, tone, word = kit.SignWait, p.wait, "ended, not signed in"
+		sign, tone, word = kit.SignWait, p.wait, "ended, not finished"
 	}
 	ui.Row(c).Gap(kit.Space12).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, "Sign in to "+who).FontSize(kit.Display.Size).Bold().SingleLine().Ellipsis("…").Tooltip(who).Grow(1).MinWidth(0)

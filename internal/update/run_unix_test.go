@@ -149,10 +149,12 @@ func TestRunSwitchesAQuietFleet(t *testing.T) {
 	}
 	want := []string{
 		"explain",
+		"read",
 		"kill",
 		"read",
 		"read",
 		"explain",
+		"read",
 		"hand supervisor stop @ " + f.alpha,
 		"server.stop",
 		"luvus start",

@@ -108,7 +108,7 @@ func (s *SignIn) about() string {
 	case s.SignedIn:
 		return who + " is signed in."
 	case !s.Running:
-		return who + " was not signed in: " + shownText(s.Why) + "."
+		return "The sign-in of " + who + " did not finish: " + shownText(s.Why) + "."
 	}
 	say := "This is " + program + "'s own screen"
 	if s.Machine != "" {

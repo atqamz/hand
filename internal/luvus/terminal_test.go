@@ -100,6 +100,38 @@ func TestAgentCalls(t *testing.T) {
 	}
 }
 
+func TestClaudesThemePickerReadsAsBlocked(t *testing.T) {
+	picker := func(footer string) string {
+		return " Let's get started.\n\n Choose the text style that looks best with your terminal\n To change this later, run /theme\n\n ❯ ✔ Auto (match terminal)\n     Dark mode\n\n " + footer + "\n\n"
+	}
+	asked := picker("↑/↓ to navigate · enter to continue · ctrl+t to disable highlighting")
+	var agent, status, screen string
+	srv := fakeuhp.Start(t, sock(t))
+	srv.Handle("agent.explain", func(json.RawMessage) (any, error) {
+		return map[string]any{"pane": "5", "agent": agent, "status": status}, nil
+	})
+	srv.Handle("agent.read", func(json.RawMessage) (any, error) {
+		return map[string]any{"text": screen, "content_revision": 1, "terminal_id": "tid"}, nil
+	})
+	c := luvus.Client{Socket: srv.Socket}
+	for _, row := range []struct{ name, agent, status, screen, want string }{
+		{"the picker", "claude", "idle", asked, "blocked"},
+		{"the picker, highlighting off", "claude", "done", picker("↑/↓ to navigate · enter to continue · ctrl+t to enable highlighting"), "blocked"},
+		{"a prompt under text that quotes the picker", "claude", "idle", asked + "──────\n❯ \n──────\n  ? for shortcuts\n", "idle"},
+		{"another agent", "codex", "idle", asked, "idle"},
+		{"a turn that runs", "claude", "working", asked, "working"},
+	} {
+		agent, status, screen = row.agent, row.status, row.screen
+		hint := ""
+		if row.want == "blocked" {
+			hint = "choose a text style"
+		}
+		if a, err := c.Explain(context.Background(), "5"); err != nil || a.Status != row.want || a.Hint != hint {
+			t.Errorf("%s = %q %q, %v, want %q %q", row.name, a.Status, a.Hint, err, row.want, hint)
+		}
+	}
+}
+
 func TestCreatePassesRestoreFalse(t *testing.T) {
 	srv := fakeuhp.Start(t, sock(t))
 	srv.Handle("terminal.backend.create", func(json.RawMessage) (any, error) {

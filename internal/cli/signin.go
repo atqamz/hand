@@ -83,11 +83,7 @@ func (s *signIns) start(ctx context.Context, a harness.Account) (board.SignInTer
 	if err := os.MkdirAll(a.Folder, 0o700); err != nil {
 		return nil, err
 	}
-	files, err := os.ReadDir(a.Folder)
-	if err != nil {
-		return nil, err
-	}
-	argv := append([]string{exe, "account", "_exec", "--account-harness", a.Harness, "--account-folder", a.Folder, "--", bin}, signInArgs(a.Harness, len(files) == 0, s.remote)...)
+	argv := append([]string{exe, "account", "_exec", "--account-harness", a.Harness, "--account-folder", a.Folder, "--", bin}, signInArgs(a.Harness, !harness.FirstQuestionsAnswered(a), s.remote)...)
 	dir := filepath.Join(s.r.home, "luvus", "sign-in")
 	if err := fsx.MkdirBelow(s.r.home, dir, 0o700); err != nil {
 		return nil, err

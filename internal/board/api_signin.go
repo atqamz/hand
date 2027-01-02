@@ -188,10 +188,11 @@ func watchSignIn(ctx context.Context, s *signIn, logins func(context.Context, []
 		}
 		return states[0].State
 	}
+	answered := func() bool { return harness.FirstQuestionsAnswered(s.account) }
 	first := status()
 	check := time.NewTicker(signInEvery)
 	defer check.Stop()
-	if first != loginSignedOut {
+	if first != loginSignedOut && answered() {
 		check.Stop()
 	}
 	arrived := func() {
@@ -210,6 +211,9 @@ func watchSignIn(ctx context.Context, s *signIn, logins func(context.Context, []
 		case <-s.seen:
 			idle.Reset(signInIdle)
 		case <-check.C:
+			if !answered() {
+				continue
+			}
 			switch status() {
 			case loginSignedOut:
 			case loginSignedIn:
@@ -221,13 +225,18 @@ func watchSignIn(ctx context.Context, s *signIn, logins func(context.Context, []
 			check.Stop()
 			var exit luvus.Exit
 			done := errors.As(err, &exit) && exit.Code != nil && *exit.Code == 0
+			unanswered := false
 			if v, _ := s.read(); !v.SignedIn && (first == loginSignedIn && done || first != loginSignedIn && (done || first == loginSignedOut) && status() == loginSignedIn) {
-				arrived()
+				if unanswered = !answered(); !unanswered {
+					arrived()
+				}
 			}
 			s.release()
 			s.update(func(v *APISignIn) {
 				v.Running, v.Cursor = false, nil
 				switch {
+				case unanswered:
+					v.Why = "Claude Code ended before its first questions were answered; sign in again to answer them"
 				case exit.Code != nil:
 					v.Why = exit.Error()
 				default:

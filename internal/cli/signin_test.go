@@ -69,7 +69,7 @@ func signInMain(args []string) int {
 		fmt.Print("That code is wrong.\n")
 		return 7
 	}
-	if err := os.WriteFile(signed, nil, 0o600); err != nil {
+	if err := errors.Join(os.WriteFile(signed, nil, 0o600), os.WriteFile(filepath.Join(folder, ".claude.json"), []byte(`{"hasCompletedOnboarding":true}`), 0o600)); err != nil {
 		return 1
 	}
 	fmt.Print("Signed in. Press Enter.\n")
@@ -199,6 +199,12 @@ func TestLiveASignInTakesKeysAndLeavesNothing(t *testing.T) {
 	s := cli.NewSignIns(rig.h.env(nil, nil), rig.h.home, rig.id)
 	a := hh.Account{Harness: "claude", Name: "work", Folder: filepath.Join(rig.h.vars["SECONDHAND_HOME"], "accounts", "claude-work")}
 	ctx := context.Background()
+	if err := os.MkdirAll(a.Folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(a.Folder, ".claude.json"), []byte(`{"machineID":"left by the status command"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	term, err := s.Start(ctx, a)
 	if err != nil {
 		t.Fatal(err)

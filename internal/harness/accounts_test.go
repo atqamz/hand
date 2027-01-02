@@ -71,6 +71,35 @@ func TestLoadAccountsRefusesABadFile(t *testing.T) {
 	}
 }
 
+func TestOnlyAClaudeFolderNotedDoneHasAnsweredTheFirstQuestions(t *testing.T) {
+	const done = `{"hasCompletedOnboarding":true,"theme":"auto"}`
+	for _, row := range []struct {
+		name, harness string
+		files         map[string]string
+		want          bool
+	}{
+		{"an empty folder", "claude", nil, false},
+		{"what the status command leaves", "claude", map[string]string{".claude.json": `{"machineID":"m"}`}, false},
+		{"not yet done", "claude", map[string]string{".claude.json": `{"hasCompletedOnboarding":false}`}, false},
+		{"done", "claude", map[string]string{".claude.json": done}, true},
+		{"a broken file", "claude", map[string]string{".claude.json": `{"hasCompletedOnboarding":true`}, false},
+		{"done under the older name", "claude", map[string]string{".config.json": done}, true},
+		{"the older name wins", "claude", map[string]string{".config.json": `{}`, ".claude.json": done}, false},
+		{"an empty older file", "claude", map[string]string{".config.json": "", ".claude.json": done}, true},
+		{"codex asks none", "codex", nil, true},
+	} {
+		dir := t.TempDir()
+		for name, text := range row.files {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := FirstQuestionsAnswered(Account{Harness: row.harness, Name: "work", Folder: dir}); got != row.want {
+			t.Errorf("%s = %t, want %t", row.name, got, row.want)
+		}
+	}
+}
+
 func TestDefaultInsideAnAccountReadsAsInTheShell(t *testing.T) {
 	root, listed, unlisted := t.TempDir(), t.TempDir(), t.TempDir()
 	b, err := json.Marshal(map[string]map[string]string{"claude": {"work": listed}})
