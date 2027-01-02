@@ -202,7 +202,7 @@ private fun AttemptContent(
         BriefBox(detail.brief, state.briefOpen, onBrief)
       }
     }
-    if (detail.transcript.shown) {
+    if (transcriptShown(detail.transcript)) {
       item(key = "transcript-head") { TranscriptSection(detail.transcript) }
       items(detail.transcript.turns) { TurnRow(it) }
       if (detail.transcript.more) item(key = "transcript-more") {

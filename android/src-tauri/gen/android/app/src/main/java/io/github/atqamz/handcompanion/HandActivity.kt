@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -713,6 +714,8 @@ class HandActivity : ComponentActivity() {
     val owner = remember(fleet) { fleetModel(fleet) }
     val model = remember(fleet, ref) { attemptModel(fleet, ref) }
     val state by model.state.collectAsStateWithLifecycle()
+    Secure()
+    DisposableEffect(model) { onDispose(model::close) }
     LaunchedEffect(model) {
       lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { model.run() }
     }

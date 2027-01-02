@@ -155,6 +155,8 @@ fun attemptFacts(detail: AttemptDetail) =
 
 const val TRANSCRIPT_MORE = "Only the latest 50 entries are shown."
 
+fun transcriptShown(transcript: AttemptTranscript) = transcript.shown || transcript.note.isNotEmpty()
+
 fun transcriptEmpty(transcript: AttemptTranscript) =
   transcript.note.takeIf(String::isNotEmpty) ?: "Nothing in the transcript yet."
 
@@ -196,8 +198,19 @@ class AttemptModel(
   @Volatile private var cursor: String? = null
   @Volatile private var supported: Boolean? = null
   @Volatile private var pending = false
+  @Volatile private var closed = false
+
+  fun close() {
+    closed = true
+    cursor = null
+    mutableState.update { it.copy(detail = it.detail?.let(::held)) }
+  }
+
+  private fun held(detail: AttemptDetail) =
+    if (closed) detail.copy(transcript = AttemptTranscript()) else detail
 
   suspend fun run() {
+    closed = false
     pending = false
     val since = bus.stream(fleet)
     load()
@@ -245,10 +258,10 @@ class AttemptModel(
   private fun apply(poll: Poll<AttemptDetail>) {
     when (poll) {
       is Poll.Changed -> {
-        cursor = poll.envelope.cursor
+        cursor = poll.envelope.cursor.takeUnless { closed }
         mutableState.update {
           it.copy(
-            detail = poll.envelope.data,
+            detail = held(poll.envelope.data),
             loading = false,
             failed = false,
             refused = null,
@@ -377,7 +390,7 @@ class AttemptModel(
       when (
         val written = client.write("attempt/$ref/clean", body.toString(), AttemptDetail.serializer())
       ) {
-        is Write.Updated -> mutableState.update { it.copy(detail = written.envelope.data) }
+        is Write.Updated -> mutableState.update { it.copy(detail = held(written.envelope.data)) }
         is Write.Accepted -> load()
       }
     } catch (_: BoardError.AppliedUnread) {

@@ -326,6 +326,12 @@ message was sent." and checks the timeline before it posts, so the check survive
 edit away from that text, a successful send or an empty draft removes the key; the line that **Ask
 about this** adds below that text is not such an edit.
 
+**The worker's conversation** on an attempt page (`transcript`, [`docs/api.md`](../docs/api.md)) stays in
+memory: `AttemptModel.close` drops it and the read cursor when the page closes, also from an answer that
+arrives later, and nothing writes it to the phone's storage. The page sets `FLAG_SECURE` (`Secure`), so a
+screenshot and the app switcher's picture of it are blank; the other pages that show no pairing code do
+not. A worker whose conversation the Board does not show has the Board's `note` in its place.
+
 **Ask about this**, at the top of a task, report, decision and attempt page, adds the line
 `About <ref>: ` (for example `About r90: `) at the end of the fleet's draft and opens Chat; nothing is
 sent. A kept worktree's **Ask the supervisor** adds its `Settle <ref>: <reason>` line the same way. Both
