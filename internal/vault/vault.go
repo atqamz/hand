@@ -187,7 +187,7 @@ func Literal(text string, values []string) bool {
 }
 
 func Hide(text string, values []string) string {
-	text = redact.Split(secret.Mask(text, values), func(joined string, _ []int) [][]int {
+	return redact.Split(secret.Mask(text, values), func(joined string, _ []int) [][]int {
 		var out [][]int
 		for _, v := range values {
 			v = strings.Join(strings.Fields(v), " ")
@@ -205,7 +205,6 @@ func Hide(text string, values []string) string {
 		}
 		return out
 	})
-	return redact.Lines(text)
 }
 
 func (v *Vault) EveryValue(ctx context.Context) ([]string, error) {

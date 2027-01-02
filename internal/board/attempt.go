@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/atqamz/hand/internal/harness"
+	"github.com/atqamz/hand/internal/redact"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/transcript"
 	"github.com/atqamz/hand/internal/vault"
@@ -166,6 +167,7 @@ func (b *Board) workerDoing(ctx context.Context, a state.Attempt) *workerDoing {
 const (
 	turnHidden = 8 << 10
 	turnText   = 4000
+	turnSpare  = 1 << 10
 	turnTool   = 200
 	hiddenNote = "A stored secret of this fleet cannot be read, so Hand cannot hide it in this conversation and does not show it. Remove that secret or give it a new value."
 )
@@ -190,12 +192,13 @@ func (b *Board) hiding(ctx context.Context, a state.Attempt) (func(string) strin
 		}
 	}
 	hide := func(text string) string {
+		text = vault.Hide(text, values)
 		long := len(text) > turnHidden
 		if long {
 			text = strings.ToValidUTF8(text[:turnHidden], "")
 		}
-		text = vault.Hide(text, values)
-		if long && len(text) <= turnText {
+		text = redact.Lines(text)
+		if long && len(text) <= turnText+turnSpare {
 			return "This message is too long to show."
 		}
 		for _, f := range folders {

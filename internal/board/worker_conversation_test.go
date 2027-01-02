@@ -158,6 +158,26 @@ func TestAWorkersConversationHidesSecretsBeforeItIsCut(t *testing.T) {
 	}
 }
 
+func TestAWorkersConversationHidesASecretLongerThanWhatItShows(t *testing.T) {
+	fx := conversationFixture(t)
+	var stored strings.Builder
+	for i := range 2000 {
+		fmt.Fprintf(&stored, "made%dup ", i)
+	}
+	if rec := apiPost(t, fx.handler(), "/api/v1/secrets", map[string]string{"name": "long", "note": "", "value": stored.String()}, token, true); rec.Code != 200 {
+		t.Fatalf("adding the stored value = %d", rec.Code)
+	}
+	key := strings.Repeat("-", 5) + "BEGIN PRIVATE KEY" + strings.Repeat("-", 5) + strings.Repeat("aB3dE5gH7j", 600)
+	a := workerOn(t, fx, "claude", "33333333-3333-4333-8333-333333333333",
+		says("claude", "The file holds "+stored.String()+" and more."),
+		says("claude", "The key is "+key+" and it ends."),
+		says("claude", "A long key: "+key+key))
+	_, text := conversation(t, fx, a)
+	if strings.Contains(text, "made1up") || strings.Contains(text, "aB3d") || !strings.Contains(text, "The file holds [redacted:secret]") || strings.Count(text, "\n") != 2 {
+		t.Fatalf("shown %.300s", text)
+	}
+}
+
 func TestAWorkersConversationIsReadWhereverItCanBeAndSaysWhyNot(t *testing.T) {
 	fx := conversationFixture(t)
 	const one, two = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
